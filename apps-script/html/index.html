@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#2563eb">
   <title>E Loyalty Card</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
   <div class="app">
@@ -68,7 +68,7 @@
           <div class="card-header">
             <div class="business-info">
               <h2 class="business-name" id="business-name">Toko Kami</h2>
-              <p class="business-tagline">Kumpulkan stamp, tukar hadiah</p>
+              <p class="business-tagline" id="business-tagline">Kumpulkan stamp, tukar hadiah</p>
             </div>
             <div class="stamp-display">
               <span class="stamp-count" id="stamp-count">0</span>
@@ -109,15 +109,11 @@
             <p class="footer-note" id="footer-note"></p>
           </div>
         </div>
-
-        <!-- Toast Notifikasi -->
-        <div id="toast" class="toast" role="alert" aria-live="polite"></div>
       </main>
     </section>
   </div>
 
-  <!-- QRCode library -->
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-  <script src="js/app.js"></script>
+  <script src="/js/app.js"></script>
 </body>
 </html>
