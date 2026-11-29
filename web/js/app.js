@@ -31,9 +31,14 @@ async function api(action, params = {}) {
     response = await fetch(url, fetchOptions);
   } catch (err) {
     const detail = err && err.message ? err.message : String(err);
-    console.error('[API] Gagal koneksi:', { action, url, error: err });
-    showToast('Masalah jaringan: ' + detail, 'error');
-    return { ok: false, error: 'Gagal koneksi: ' + detail };
+    const isNetworkError = err instanceof TypeError;
+    console.error('[API] Fetch error:', { action, url, error: err, isNetworkError });
+    if (isNetworkError) {
+      showToast('Masalah jaringan: ' + detail, 'error');
+      return { ok: false, error: 'Gagal koneksi: ' + detail };
+    }
+    showToast('Terjadi kesalahan di aplikasi', 'error');
+    return { ok: false, error: 'Terjadi kesalahan di aplikasi' };
   }
   if (!response.ok) {
     const detail = 'HTTP ' + response.status + ' ' + (response.statusText || '');
@@ -65,10 +70,11 @@ function qs(s) { return document.querySelector(s); }
 // ============ VALIDASI ============
 function isValidWA(input) { return /^(\+?62|0)8\d{8,11}$/.test(input); }
 function formatWA(noWa) {
-  if (!noWa) return '';
-  const cleaned = noWa.replace(/\D/g, '');
+  const str = String(noWa == null ? '' : noWa);
+  const cleaned = str.replace(/\D/g, '');
+  if (!cleaned) return '';
   if (cleaned.startsWith('62')) return '+62 ' + cleaned.substring(2, 4) + '-' + cleaned.substring(4, 8) + '-' + cleaned.substring(8);
-  return noWa;
+  return str;
 }
 
 // ============ TOAST ============
@@ -149,7 +155,10 @@ function startCardPolling() {
     try {
       const data = await api('getCard', { token: currentCardToken, device_id: getDeviceId() });
       if (data.ok) updateCardDisplay(data.data);
-    } catch (e) { console.error('Card polling error:', e); }
+    } catch (e) {
+      if (e instanceof TypeError) console.error('Card polling: masalah jaringan:', e);
+      else console.error('Card polling: kesalahan aplikasi:', e);
+    }
   };
   setInterval(poll, 5000);
 }
@@ -168,29 +177,41 @@ async function handleFormSubmit(e) {
     const data = await api('registerCustomer', { no_wa: noWa, nama, device_id: deviceId });
     if (data.ok) { updateCardDisplay(data.data); showPage('page-card'); }
     else { showToast(data.error || 'Gagal', 'error'); }
-  } catch (err) { console.error(err); showToast('Kesalahan jaringan', 'error'); }
+  } catch (err) {
+    console.error('Terjadi kesalahan di aplikasi:', err);
+    if (err instanceof TypeError) {
+      showToast('Masalah jaringan: ' + (err && err.message ? err.message : ''), 'error');
+    } else {
+      showToast('Terjadi kesalahan di aplikasi', 'error');
+    }
+  }
   finally { submitBtn.disabled = false; }
 }
 
 function updateCardDisplay(cardData) {
   if (!cardData) return;
-  const target = parseInt(getSetting('target_stamp') || '10', 10);
-  const totalStamp = cardData.total_stamp || 0;
+  const target = parseInt(getSetting('target_stamp') || '10', 10) || 10;
+  const totalStamp = Number(cardData.total_stamp) || 0;
   const progress = Math.min(target, totalStamp);
 
-  id('customer-name').textContent = cardData.nama || 'Pelanggan';
-  id('customer-wa').textContent = formatWA(cardData.no_wa);
-  id('stamp-count').textContent = totalStamp;
+  const nameEl = id('customer-name');
+  if (nameEl) nameEl.textContent = cardData.nama || 'Pelanggan';
+
+  const waEl = id('customer-wa');
+  if (waEl) waEl.textContent = formatWA(cardData.no_wa);
+
+  const stampEl = id('stamp-count');
+  if (stampEl) stampEl.textContent = totalStamp;
 
   const progressFill = id('progress-fill');
+  if (progressFill) progressFill.style.width = progress > 0 ? `${(progress / target) * 100}%` : '0%';
   const progressText = id('progress-text');
+  if (progressText) progressText.textContent = progress > 0 ? `${progress} / ${target} stamp` : '0 / 10 stamp';
   const progressBar = id('progress-bar');
-  if (progressFill) progressFill.style.width = `${(progress / target) * 100}%`;
-  if (progressText) progressText.textContent = `${progress} / ${target} stamp`;
   if (progressBar) { progressBar.setAttribute('aria-valuenow', progress); progressBar.setAttribute('aria-valuemin', 0); progressBar.setAttribute('aria-valuemax', 10); }
 
   const avatar = id('avatar');
-  if (avatar) { avatar.textContent = (cardData.nama || 'Pelanggan').charAt(0).toUpperCase(); avatar.style.background = getColorForName(avatar.textContent); }
+  if (avatar) { const initial = (cardData.nama || 'Pelanggan').charAt(0).toUpperCase(); avatar.textContent = initial; avatar.style.background = getColorForName(initial); }
 
   if (cardData?.token_qr) {
     currentCardToken = cardData.token_qr;
@@ -266,7 +287,14 @@ async function handleKasirLogin(e) {
       kasirInfo = { id_kasir: data.data.id_kasir, nama: data.data.nama, role: data.data.role };
       showKasirMainUI(kasirInfo);
     } else { showToast(data.error || 'Login gagal', 'error'); }
-  } catch (err) { console.error(err); showToast('Kesalahan jaringan', 'error'); }
+  } catch (err) {
+    console.error('Terjadi kesalahan di aplikasi:', err);
+    if (err instanceof TypeError) {
+      showToast('Masalah jaringan: ' + (err && err.message ? err.message : ''), 'error');
+    } else {
+      showToast('Terjadi kesalahan di aplikasi', 'error');
+    }
+  }
   finally { btn.disabled = false; btn.textContent = 'Masuk'; }
 }
 
@@ -335,7 +363,10 @@ async function checkRewardEligibility() {
         }
       }
     }
-  } catch (e) { console.error(e); }
+  } catch (e) {
+    if (e instanceof TypeError) console.error('Cek hadiah: masalah jaringan:', e);
+    else console.error('Cek hadiah: kesalahan aplikasi:', e);
+  }
 }
 
 // ============ RIWAYAT ============

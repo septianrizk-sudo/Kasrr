@@ -182,6 +182,8 @@ function ensureHeader(sheet, name) {
     try {
       switch (name) {
         case SHEET_NAMES.PELANGGAN:
+          // Kolom no_wa (2) selalu sebagai teks agar tidak berubah jadi angka
+          sheet.getRange(2, 2, sheet.getLastRow() - 1, 1).setNumberFormat('@');
           sheet.getRange(2, 5, sheet.getLastRow() - 1, 3).setNumberFormat('0');
           break;
         case SHEET_NAMES.STAMP:
@@ -471,7 +473,7 @@ function registerCustomer(params) {
       ok: true,
       data: {
         id_pelanggan: p[0],
-        no_wa: p[1],
+        no_wa: normalizeWA(String(p[1] || '')) || String(p[1] || ''),
         nama: p[2] || '',
         token_qr: p[3],
         stamp_tersedia: Number(p[4]),
@@ -504,6 +506,12 @@ function registerCustomer(params) {
     now,
     deviceId || ''
   ]);
+  
+  // Format no_wa column as text (column 2)
+  try {
+    const sheet = getSheet(SHEET_NAMES.PELANGGAN);
+    sheet.getRange(sheet.getLastRow(), 2).setNumberFormat('@');
+  } catch (e) {}
 
   writeLogSafe({ tipe: 'register', idAktor: idPelanggan, aksi: 'register', detail: 'New WA: ' + noWa, userAgent: userAgent });
 
@@ -538,7 +546,7 @@ function getCardByToken(token, deviceId) {
   }
   return {
     id_pelanggan: p[0],
-    no_wa: p[1],
+    no_wa: normalizeWA(String(p[1] || '')) || String(p[1] || ''),
     nama: p[2] || '',
     token_qr: p[3],
     stamp_tersedia: Number(p[4]),
@@ -570,7 +578,7 @@ function searchCustomers(q) {
     .slice(0, 20)
     .map(p => ({
       id_pelanggan: p.id_pelanggan,
-      no_wa: p.no_wa,
+      no_wa: normalizeWA(String(p.no_wa || '')) || String(p.no_wa || ''),
       nama: p.nama || '',
       stamp_tersedia: Number(p.stamp_tersedia || 0),
       total_stamp: Number(p.total_stamp || 0)
@@ -657,7 +665,7 @@ function stampByWa(params) {
   const p = customerRow.data;
   const card = {
     id_pelanggan: p[0],
-    no_wa: p[1],
+    no_wa: normalizeWA(String(p[1] || '')) || String(p[1] || ''),
     nama: p[2] || '',
     token_qr: p[3],
     stamp_tersedia: Number(p[4]),
@@ -1080,7 +1088,7 @@ function perluDisapa(params) {
     })
     .map(p => ({
       nama: p.nama || '',
-      no_wa: p.no_wa,
+      no_wa: normalizeWA(String(p.no_wa || '')) || String(p.no_wa || ''),
       terakhir_datang: p.terakhir_datang || '',
       stamp_tersedia: Number(p.stamp_tersedia || 0)
     }))
