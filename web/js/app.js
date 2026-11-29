@@ -1,6 +1,6 @@
 /**
  * E Loyalty Card Frontend - Unified for Customer & Kasir
- * Supports: google.script.run (Apps Script HtmlService) and fetch (standalone).
+ * Supports: fetch ke Web App Apps Script (standalone) dan fallback lokal.
  */
 
 // ============ UNIFIED API HELPER ============
@@ -292,8 +292,8 @@ async function checkRewardEligibility() {
     const totalStamp = data.data?.total_stamp || 0;
     const target = parseInt(getSetting('target_stamp') || '10', 10);
     if (totalStamp >= target) {
-      const hadiahRes = await api('getActiveRewards', {});
-      const hadiahList = hadiahRes.ok ? (hadiahRes.data || []) : [];
+      const hadiahRes = await api('config', {});
+      const hadiahList = hadiahRes.ok ? (hadiahRes.data?.hadiah || []) : [];
       const hadiah = hadiahList[0];
       if (hadiah) {
         const ok = confirm(`Selamat! Anda mencapai target ${target} stamp.\nTukar hadiah "${hadiah.nama}" (butuh ${hadiah.biaya_stamp} stamp)?`);
