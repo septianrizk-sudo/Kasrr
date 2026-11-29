@@ -68,7 +68,7 @@ const DEFAULT_ADMIN = {
  */
 
 function setup() {
-  const ss = getOrCreateSpreadsheet();
+  const ss = getSpreadsheet();
   const created = [];
   const existed = [];
 
@@ -142,6 +142,22 @@ function getSpreadsheet() {
     throw new Error('SHEET_ID belum di-set di script properties. Jalankan setup() terlebih dahulu.');
   }
   return SpreadsheetApp.openById(sheetId);
+}
+
+/**
+ * Diagnosa database yang sedang digunakan aplikasi.
+ * Mengambil spreadsheet yang sama persis dengan yang dipakai doGet/doPost
+ * (melalui SHEET_ID di Script Properties) tanpa membuat spreadsheet baru.
+ * Jika SHEET_ID belum diset, lempar error yang jelas.
+ * Hasil: URL spreadsheet, daftar nama sheet, dan jumlah baris tiap sheet di-log.
+ */
+function cekDatabase() {
+  const ss = getSpreadsheet(); // throws jika SHEET_ID belum diset
+  const sheets = ss.getSheets();
+  const rows = sheets.map(s => ({ name: s.getName(), rows: s.getLastRow() }));
+  Logger.log('Spreadsheet: ' + ss.getUrl());
+  Logger.log('Sheet: ' + sheets.map(s => s.getName()).join(', '));
+  rows.forEach(r => Logger.log('  - ' + r.name + ': ' + r.rows + ' baris'));
 }
 
 function getSheet(name) {
