@@ -26,6 +26,8 @@ const HEADERS = {
   Menu: ['id_menu', 'nama', 'is_default', 'status', 'created_at']
 };
 
+const WA_NORMALIZED_REGEX = /^628[0-9]{8,11}$/;
+
 const PIN_SALT = 'e-loyalty-card-kasir-salt-v1';
 const SESSION_PREFIX = 'kasir_sesi_';
 const SESSION_TTL_SECONDS = 60 * 30; // 30 menit
@@ -65,11 +67,6 @@ const DEFAULT_ADMIN = {
  * ============================ SETUP ============================
  */
 
-/**
- * Membuat semua sheet sesuai skema rencana dan mengisi data default.
- * Dipanggil sekali melalui editor Apps Script (fungsi setup) setelah SHEET_ID di-set.
- * @returns {Object} ringkasan hasil setup
- */
 function setup() {
   const ss = getOrCreateSpreadsheet();
   const created = [];
@@ -87,10 +84,8 @@ function setup() {
     ensureHeader(sheet, name);
   });
 
-  // Isi pengaturan default (upsert)
   DEFAULT_SETTINGS.forEach(row => setSetting(row[0], row[1], row[2]));
 
-  // Isi menu default jika belum ada
   const allMenu = getAllRows(SHEET_NAMES.MENU);
   if (allMenu.length === 0) {
     const now = new Date().toISOString();
@@ -99,7 +94,6 @@ function setup() {
     });
   }
 
-  // Buat admin default jika belum ada (PIN wajib diganti)
   const adminByUser = findRow(SHEET_NAMES.KASIR, 3, DEFAULT_ADMIN.username);
   if (!adminByUser) {
     const now = new Date().toISOString();
@@ -129,10 +123,6 @@ function setup() {
   };
 }
 
-/**
- * Mendapatkan Spreadsheet. Membuat baru jika SHEET_ID belum di-set (untuk development/manual).
- * @returns {GoogleAppsScript.Spreadsheet.Spreadsheet}
- */
 function getOrCreateSpreadsheet() {
   const scriptProperties = PropertiesService.getScriptProperties();
   let sheetId = scriptProperties.getProperty('SHEET_ID');
@@ -164,11 +154,6 @@ function getSheet(name) {
   return sheet;
 }
 
-/**
- * Memastikan header sheet sesuai daftar kolom dan format kolom.
- * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
- * @param {string} name
- */
 function ensureHeader(sheet, name) {
   const headers = HEADERS[name];
   const firstRow = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
@@ -177,16 +162,14 @@ function ensureHeader(sheet, name) {
   if (isEmpty || differs) {
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.setFrozenRows(1);
-    // Format header: tebal + background abu-abu
     try {
       const range = sheet.getRange(1, 1, 1, headers.length);
       range.setFontWeight(true);
       range.setBackground('#eef2ff');
       range.setHorizontalAlignment('center');
       range.setVerticalAlignment('middle');
-      // Lebar kolom default (hanya kolom awal yang penting)
-      sheet.setColumnWidth(1, 130); // id
-      sheet.setColumnWidth(2, 150); // no_wa / nama / key
+      sheet.setColumnWidth(1, 130);
+      sheet.setColumnWidth(2, 150);
       sheet.setColumnWidth(3, 120);
       sheet.setColumnWidth(4, 100);
       sheet.setColumnWidth(5, 120);
@@ -194,54 +177,34 @@ function ensureHeader(sheet, name) {
       // ignore formatting errors
     }
   }
-  // Apply number formats based on sheet name
-  switch (name) {
-    case SHEET_NAMES.PELANGGAN:
-      // Col 5: stamp_tersedia, 6: total_stamp, 7: total_hadiah
-      sheet.getRange(2, 5, sheet.getLastRow() - 1, 3).setNumberFormat('0');
-      break;
-    case SHEET_NAMES.STAMP:
-      // Col 5: jumlah numeric
-      sheet.getRange(2, 5, sheet.getLastRow() - 1, 1).setNumberFormat('0');
-      break;
-    case SHEET_NAMES.HADIAH:
-      // Col 4: biaya_stamp, 5: stok
-      sheet.getRange(2, 4, sheet.getLastRow() - 1, 2).setNumberFormat('0');
-      break;
-    case SHEET_NAMES.KASIR:
-      // None
-      break;
-    case SHEET_NAMES.PENGATURAN:
-      // None
-      break;
-    case SHEET_NAMES.LOG:
-      // None
-      break;
-    case SHEET_NAMES.MENU:
-      // None
-      break;
+  // Apply number formats only when data rows exist (avoid error on empty sheet)
+  if (sheet.getLastRow() > 1) {
+    try {
+      switch (name) {
+        case SHEET_NAMES.PELANGGAN:
+          sheet.getRange(2, 5, sheet.getLastRow() - 1, 3).setNumberFormat('0');
+          break;
+        case SHEET_NAMES.STAMP:
+          sheet.getRange(2, 5, sheet.getLastRow() - 1, 1).setNumberFormat('0');
+          break;
+        case SHEET_NAMES.HADIAH:
+          sheet.getRange(2, 4, sheet.getLastRow() - 1, 2).setNumberFormat('0');
+          break;
+        default:
+          break;
+      }
+    } catch (e) {
+      // ignore number format errors
+    }
   }
 }
 
-/**
- * Menambahkan satu baris data ke sheet.
- * @param {string} name
- * @param {any[]} row
- * @returns {string} id baris (kolom pertama)
- */
 function appendRow(name, row) {
   const sheet = getSheet(name);
   sheet.appendRow(row);
   return row[0];
 }
 
-/**
- * Mencari baris berdasarkan nilai kolom tertentu (1-based).
- * @param {string} name
- * @param {number} colIndex
- * @param {string} value
- * @returns {Object|null} { rowIndex, data }
- */
 function findRow(name, colIndex, value) {
   const sheet = getSheet(name);
   const data = sheet.getDataRange().getValues();
@@ -253,12 +216,6 @@ function findRow(name, colIndex, value) {
   return null;
 }
 
-/**
- * Memperbarui beberapa kolom pada satu baris.
- * @param {string} name
- * @param {number} rowIndex
- * @param {Object} updates { colIndex: value }
- */
 function updateRow(name, rowIndex, updates) {
   const sheet = getSheet(name);
   Object.entries(updates).forEach(([colIndex, value]) => {
@@ -271,11 +228,6 @@ function updateCell(name, rowIndex, colIndex, value) {
   sheet.getRange(rowIndex, colIndex).setValue(value);
 }
 
-/**
- * Mendapatkan semua baris data (tanpa header) sebagai array of objects.
- * @param {string} name
- * @returns {Object[]}
- */
 function getAllRows(name) {
   const sheet = getSheet(name);
   const data = sheet.getDataRange().getValues();
@@ -288,22 +240,11 @@ function getAllRows(name) {
   });
 }
 
-/**
- * Mendapatkan nilai pengaturan.
- * @param {string} key
- * @returns {string|null}
- */
 function getSetting(key) {
   const res = findRow(SHEET_NAMES.PENGATURAN, 1, key);
   return res ? res.data[1] : null;
 }
 
-/**
- * Menyetel nilai pengaturan (upsert).
- * @param {string} key
- * @param {string} value
- * @param {string} description
- */
 function setSetting(key, value, description = '') {
   const res = findRow(SHEET_NAMES.PENGATURAN, 1, key);
   if (res) {
@@ -313,11 +254,6 @@ function setSetting(key, value, description = '') {
   }
 }
 
-/**
- * Generate ID unik sederhana.
- * @param {string} prefix
- * @returns {string}
- */
 function generateId(prefix) {
   return prefix + Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
 }
@@ -326,31 +262,26 @@ function generateId(prefix) {
  * ============================ WA NORMALISASI ============================
  */
 
-const WA_REGEX = /^(\+?62|0)8\d{8,11}$/;
-
-/**
- * Normalisasi nomor WA ke format 628xxxxxxxxxx.
- * @param {string} input
- * @returns {string|null}
- */
 function normalizeWA(input) {
   if (!input) return null;
-  const cleaned = String(input).replace(/\D/g, '');
-  if (cleaned.startsWith('62')) return cleaned;
-  if (cleaned.startsWith('0')) return '62' + cleaned.substring(1);
-  return null;
+  let cleaned = String(input).replace(/\D/g, '');
+  if (!cleaned) return null;
+  if (cleaned.startsWith('62')) {
+    // keep as-is
+  } else if (cleaned.startsWith('0')) {
+    cleaned = '62' + cleaned.substring(1);
+  } else if (cleaned.startsWith('8')) {
+    cleaned = '62' + cleaned;
+  } else {
+    return null;
+  }
+  return cleaned;
 }
 
 /**
  * ============================ AUTH / HASH / SESI ============================
  */
 
-/**
- * Hash PIN dengan SHA-256 + salt.
- * @param {string} pin
- * @param {string} salt
- * @returns {string}
- */
 function hashPin(pin, salt) {
   const input = salt + pin;
   const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input);
@@ -361,11 +292,6 @@ function verifyPin(passwordHash, pin) {
   return passwordHash === hashPin(pin, PIN_SALT);
 }
 
-/**
- * Login kasir, buat sesi sementara di CacheService.
- * @param {Object} params { username, pin, userAgent }
- * @returns {Object} { ok, data: { sesi, id_kasir, nama, role }, error }
- */
 function kasirLogin(params) {
   const username = String(params.username || '').trim();
   const pin = String(params.pin || '');
@@ -375,14 +301,13 @@ function kasirLogin(params) {
     return { ok: false, error: 'Username dan PIN wajib diisi' };
   }
 
-  // Validasi PIN 6 digit
   if (!/^\d{6}$/.test(pin)) {
     return { ok: false, error: 'PIN harus 6 digit' };
   }
 
   const kasirRow = findRow(SHEET_NAMES.KASIR, 3, username);
   if (!kasirRow) {
-    writeLog({ tipe: 'error', idAktor: '', aksi: 'kasirLogin', detail: 'Username tidak ditemukan: ' + username, userAgent: userAgent });
+    writeLogSafe({ tipe: 'error', idAktor: '', aksi: 'kasirLogin', detail: 'Username tidak ditemukan: ' + username, userAgent: userAgent });
     return { ok: false, error: 'Username atau PIN salah' };
   }
 
@@ -400,7 +325,7 @@ function kasirLogin(params) {
   }
 
   if (!verifyPin(kasir.password_hash, pin)) {
-    writeLog({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'kasirLogin', detail: 'PIN salah untuk ' + username, userAgent: userAgent });
+    writeLogSafe({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'kasirLogin', detail: 'PIN salah untuk ' + username, userAgent: userAgent });
     return { ok: false, error: 'Username atau PIN salah' };
   }
 
@@ -413,7 +338,7 @@ function kasirLogin(params) {
     role: kasir.role
   }), SESSION_TTL_SECONDS);
 
-  writeLog({ tipe: 'login', idAktor: kasir.id_kasir, aksi: 'kasirLogin', detail: 'Login ' + username, userAgent: userAgent });
+  writeLogSafe({ tipe: 'login', idAktor: kasir.id_kasir, aksi: 'kasirLogin', detail: 'Login ' + username, userAgent: userAgent });
 
   return {
     ok: true,
@@ -426,11 +351,6 @@ function kasirLogin(params) {
   };
 }
 
-/**
- * Validasi sesi kasir dari token.
- * @param {string} sesi
- * @returns {Object|null}
- */
 function getKasirSesi(sesi) {
   if (!sesi) return null;
   const cache = CacheService.getUserCache();
@@ -454,28 +374,46 @@ function hapusSesi(sesi) {
  */
 
 function writeLog(params) {
-  const idLog = generateId('L');
-  const now = new Date().toISOString();
-  appendRow(SHEET_NAMES.LOG, [
-    idLog,
-    now,
-    params.tipe || 'info',
-    params.idAktor || '',
-    params.aksi || '',
-    params.detail || '',
-    params.userAgent || ''
-  ]);
-  return idLog;
+  try {
+    const idLog = generateId('L');
+    const now = new Date().toISOString();
+    appendRow(SHEET_NAMES.LOG, [
+      idLog,
+      now,
+      params.tipe || 'info',
+      params.idAktor || '',
+      params.aksi || '',
+      params.detail || '',
+      params.userAgent || ''
+    ]);
+    return idLog;
+  } catch (e) {
+    console.log('Gagal menulis log: ' + e.toString());
+    return '';
+  }
+}
+
+function writeLogSafe(params) {
+  return writeLog(params);
 }
 
 /**
  * ============================ CUSTOMER / CARD ============================
  */
 
+function generateQrToken() {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let token = '';
+  for (let i = 0; i < 32; i++) {
+    token += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return token;
+}
+
 /**
  * Register pelanggan baru atau ambil yang sudah ada.
  * @param {Object} params { no_wa, nama, userAgent }
- * @returns {Object}
+ * @returns {Object} { ok, data: { id_pelanggan, no_wa, nama, token_qr, stamp_tersedia, total_stamp, total_hadiah }, error }
  */
 function registerCustomer(params) {
   const noWaRaw = String(params.no_wa || '').trim();
@@ -483,14 +421,14 @@ function registerCustomer(params) {
   const userAgent = params.userAgent || '';
 
   const noWa = normalizeWA(noWaRaw);
-  if (!noWa || !WA_REGEX.test(noWaRaw)) {
-    return { ok: false, error: 'Nomor WhatsApp tidak valid. Format: 08xx atau 628xx' };
+  if (!noWa || !WA_NORMALIZED_REGEX.test(noWa)) {
+    return { ok: false, error: 'Nomor WhatsApp tidak valid. Format: 628xxxxxxxxxx' };
   }
 
   const existing = findRow(SHEET_NAMES.PELANGGAN, 2, noWa);
   if (existing) {
     const p = existing.data;
-    writeLog({ tipe: 'register', idAktor: p[0], aksi: 'register', detail: 'Existing WA: ' + noWa, userAgent: userAgent });
+    writeLogSafe({ tipe: 'register', idAktor: p[0], aksi: 'register', detail: 'Existing WA: ' + noWa, userAgent: userAgent });
     return {
       ok: true,
       data: {
@@ -518,16 +456,16 @@ function registerCustomer(params) {
     noWa,
     nama,
     tokenQr,
-    0, // stamp_tersedia
-    0, // total_stamp
-    0, // total_hadiah
+    0,
+    0,
+    0,
     'aktif',
     now,
     now,
-    now // terakhir_datang
+    now
   ]);
 
-  writeLog({ tipe: 'register', idAktor: idPelanggan, aksi: 'register', detail: 'New WA: ' + noWa, userAgent: userAgent });
+  writeLogSafe({ tipe: 'register', idAktor: idPelanggan, aksi: 'register', detail: 'New WA: ' + noWa, userAgent: userAgent });
 
   return {
     ok: true,
@@ -547,20 +485,6 @@ function registerCustomer(params) {
   };
 }
 
-function generateQrToken() {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let token = '';
-  for (let i = 0; i < 32; i++) {
-    token += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return token;
-}
-
-/**
- * Ambil data kartu berdasarkan token QR.
- * @param {string} token
- * @returns {Object|null}
- */
 function getCardByToken(token) {
   if (!token) return null;
   const res = findRow(SHEET_NAMES.PELANGGAN, 4, token);
@@ -581,11 +505,14 @@ function getCardByToken(token) {
   };
 }
 
-/**
- * Pencarian pelanggan untuk kasir (by WA atau nama).
- * @param {string} q
- * @returns {Object[]}
- */
+function getCardResponse(token) {
+  const card = getCardByToken(token);
+  if (!card) {
+    return { ok: false, error: 'Token tidak ditemukan' };
+  }
+  return { ok: true, data: card };
+}
+
 function searchCustomers(q) {
   if (!q) return [];
   const query = String(q).trim().toLowerCase();
@@ -607,11 +534,9 @@ function searchCustomers(q) {
  * ============================ STAMP ============================
  */
 
-const STAMP_PER_TRANSAKSI_DEFAULT = 1;
-
 function getStampPerTransaksi() {
   const val = getSetting('stamp_per_transaksi');
-  return val ? parseInt(val, 10) : STAMP_PER_TRANSAKSI_DEFAULT;
+  return val ? parseInt(val, 10) : 1;
 }
 
 function getCooldownMenit() {
@@ -624,11 +549,12 @@ function getUndoMenit() {
   return val ? parseInt(val, 10) : 5;
 }
 
-/**
- * Menambah stamp ke pelanggan berdasarkan token QR (diproteksi LockService).
- * @param {Object} params { token, sesi, userAgent }
- * @returns {Object}
- */
+function getDefaultMenuId() {
+  const all = getAllRows(SHEET_NAMES.MENU);
+  const def = all.find(m => String(m.is_default).toLowerCase() === 'true' && String(m.status) === 'aktif');
+  return def ? def.id_menu : '';
+}
+
 function addStamp(params) {
   const token = String(params.token || '').trim();
   const sesi = String(params.sesi || '').trim();
@@ -641,7 +567,7 @@ function addStamp(params) {
 
   const card = getCardByToken(token);
   if (!card) {
-    writeLog({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'stamp', detail: 'Token tidak valid: ' + token, userAgent: userAgent });
+    writeLogSafe({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'stamp', detail: 'Token tidak valid: ' + token, userAgent: userAgent });
     return { ok: false, error: 'Token QR tidak valid' };
   }
 
@@ -649,16 +575,16 @@ function addStamp(params) {
     return { ok: false, error: 'Kartu pelanggan tidak aktif' };
   }
 
-  // Cooldown check: stamp terakhir untuk pelanggan ini
-  const allStamps = getAllRows(SHEET_NAMES.STAMP);
-  const customerStamps = allStamps.filter(s => String(s.id_pelanggan) === card.id_pelanggan);
-  customerStamps.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const cooldownMenit = getCooldownMenit();
+  const allStamps = getAllRows(SHEET_NAMES.STAMP);
+  const customerStamps = allStamps.filter(s =>
+    String(s.id_pelanggan) === card.id_pelanggan && String(s.tipe) === 'tambah');
+  customerStamps.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   if (customerStamps.length > 0) {
     const lastStamp = new Date(customerStamps[0].created_at);
     const diffMenit = (new Date() - lastStamp) / 60000;
     if (diffMenit < cooldownMenit) {
-      writeLog({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'stamp', detail: 'Cooldown aktif untuk ' + card.id_pelanggan + ' (' + diffMenit.toFixed(1) + ' menit)', userAgent: userAgent });
+      writeLogSafe({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'stamp', detail: 'Cooldown aktif untuk ' + card.id_pelanggan + ' (' + diffMenit.toFixed(1) + ' menit)', userAgent: userAgent });
       return { ok: false, error: 'Cooldown aktif, coba lagi dalam ' + Math.ceil(cooldownMenit - diffMenit) + ' menit' };
     }
   }
@@ -668,20 +594,19 @@ function addStamp(params) {
   const lock = LockService.getScriptLock();
   const lockAcquired = lock.tryLock(LOCK_TIMEOUT_MS);
   if (!lockAcquired) {
-    writeLog({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'stamp', detail: 'Gagal dapat lock untuk ' + card.id_pelanggan, userAgent: userAgent });
+    writeLogSafe({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'stamp', detail: 'Gagal dapat lock untuk ' + card.id_pelanggan, userAgent: userAgent });
     return { ok: false, error: 'Sistem sibuk, coba lagi sebentar' };
   }
 
   try {
-    // Re-read after lock
     const freshCard = getCardByToken(token);
     if (!freshCard || freshCard.status !== 'aktif') {
       return { ok: false, error: 'Kartu pelanggan tidak ditemukan atau tidak aktif' };
     }
 
-    // Re-check cooldown after lock (latest stamp)
     const freshStamps = getAllRows(SHEET_NAMES.STAMP);
-    const freshCustomerStamps = freshStamps.filter(s => String(s.id_pelanggan) === freshCard.id_pelanggan);
+    const freshCustomerStamps = freshStamps.filter(s =>
+      String(s.id_pelanggan) === freshCard.id_pelanggan && String(s.tipe) === 'tambah');
     freshCustomerStamps.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     if (freshCustomerStamps.length > 0) {
       const lastStamp = new Date(freshCustomerStamps[0].created_at);
@@ -701,15 +626,13 @@ function addStamp(params) {
       return { ok: false, error: 'Pelanggan tidak ditemukan' };
     }
 
-    // Update Pelanggan
     updateRow(SHEET_NAMES.PELANGGAN, custRow.rowIndex, {
       5: newTersedia,
       6: newTotal,
-      10: now, // updated_at
-      11: now  // terakhir_datang
+      10: now,
+      11: now
     });
 
-    // Catat ke Stamp
     const idStamp = generateId('S');
     appendRow(SHEET_NAMES.STAMP, [
       idStamp,
@@ -723,7 +646,7 @@ function addStamp(params) {
       now
     ]);
 
-    writeLog({ tipe: 'stamp', idAktor: kasir.id_kasir, aksi: 'stamp', detail: '+' + tambah + ' stamp untuk ' + freshCard.id_pelanggan + ' (' + (freshCard.nama || '') + ')', userAgent: userAgent });
+    writeLogSafe({ tipe: 'stamp', idAktor: kasir.id_kasir, aksi: 'stamp', detail: '+' + tambah + ' stamp untuk ' + freshCard.id_pelanggan + ' (' + (freshCard.nama || '') + ')', userAgent: userAgent });
 
     return {
       ok: true,
@@ -744,17 +667,6 @@ function addStamp(params) {
   }
 }
 
-function getDefaultMenuId() {
-  const all = getAllRows(SHEET_NAMES.MENU);
-  const def = all.find(m => String(m.is_default).toLowerCase() === 'true' && String(m.status) === 'aktif');
-  return def ? def.id_menu : '';
-}
-
-/**
- * Membatalkan stamp terakhir (undo), hanya bila dalam batas waktu undo_menit.
- * @param {Object} params { id_stamp atau id_log, sesi, userAgent }
- * @returns {Object}
- */
 function undoStamp(params) {
   const idStamp = String(params.id_stamp || '').trim();
   const idLog = String(params.id_log || '').trim();
@@ -769,46 +681,57 @@ function undoStamp(params) {
     return { ok: false, error: 'id_stamp atau id_log wajib diisi' };
   }
 
-  const allStamps = getAllRows(SHEET_NAMES.STAMP);
-  let stampRow = null;
-
-  if (idStamp) {
-    stampRow = allStamps.find(s => String(s.id_stamp) === idStamp);
-  } else if (idLog) {
-    const logRow = findRow(SHEET_NAMES.LOG, 1, idLog);
-    if (!logRow) {
-      return { ok: false, error: 'Log tidak ditemukan' };
-    }
-    // Cari stamp terbaru untuk aktor log pada waktu mendekati timestamp log
-    const actor = String(logRow.data[3]);
-    const logTime = new Date(logRow.data[1]).getTime();
-    const candidates = allStamps.filter(s => String(s.id_pelanggan) === actor);
-    if (candidates.length > 0) {
-      candidates.sort((a, b) => Math.abs(new Date(a.created_at).getTime() - logTime) - Math.abs(new Date(b.created_at).getTime() - logTime));
-      stampRow = candidates[0];
-    }
-  }
-
-  if (!stampRow) {
-    return { ok: false, error: 'Stamp tidak ditemukan' };
-  }
-
-  const undoMenit = getUndoMenit();
-  const created = new Date(stampRow.created_at).getTime();
-  const diffMenit = (new Date() - created) / 60000;
-  if (diffMenit > undoMenit) {
-    writeLog({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'undo', detail: 'Undo melebihi batas waktu untuk stamp ' + stampRow.id_stamp, userAgent: userAgent });
-    return { ok: false, error: 'Terlalu lama, stamp tidak dapat diundurkan (batas ' + undoMenit + ' menit)' };
-  }
-
   const lock = LockService.getScriptLock();
   const lockAcquired = lock.tryLock(LOCK_TIMEOUT_MS);
   if (!lockAcquired) {
-    writeLog({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'undo', detail: 'Gagal dapat lock untuk undo stamp ' + stampRow.id_stamp, userAgent: userAgent });
+    writeLogSafe({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'undo', detail: 'Gagal dapat lock untuk undo stamp ' + (idStamp || idLog), userAgent: userAgent });
     return { ok: false, error: 'Sistem sibuk, coba lagi sebentar' };
   }
 
   try {
+    const allStamps = getAllRows(SHEET_NAMES.STAMP);
+    let stampRow = null;
+
+    if (idStamp) {
+      stampRow = allStamps.find(s => String(s.id_stamp) === idStamp);
+    } else if (idLog) {
+      const logRow = findRow(SHEET_NAMES.LOG, 1, idLog);
+      if (!logRow) {
+        return { ok: false, error: 'Log tidak ditemukan' };
+      }
+      const actor = String(logRow.data[3]);
+      const logTime = new Date(logRow.data[1]).getTime();
+      const candidates = allStamps.filter(s => String(s.id_pelanggan) === actor);
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => Math.abs(new Date(a.created_at).getTime() - logTime) - Math.abs(new Date(b.created_at).getTime() - logTime));
+        stampRow = candidates[0];
+      }
+    }
+
+    if (!stampRow) {
+      return { ok: false, error: 'Stamp tidak ditemukan' };
+    }
+
+    // Tolak undo pada baris koreksi (bukan stamp asli)
+    if (String(stampRow.tipe) === 'koreksi') {
+      return { ok: false, error: 'Baris koreksi tidak bisa di-undo' };
+    }
+
+    // Tolak jika sudah pernah di-undo (ada baris koreksi dengan referensi undo:<id_stamp>)
+    const undoMarker = 'undo:' + String(stampRow.id_stamp);
+    const alreadyUndone = allStamps.some(s => String(s.tipe) === 'koreksi' && String(s.keterangan || '') === undoMarker);
+    if (alreadyUndone) {
+      return { ok: false, error: 'Stamp sudah pernah di-undo' };
+    }
+
+    const undoMenit = getUndoMenit();
+    const created = new Date(stampRow.created_at).getTime();
+    const diffMenit = (new Date() - created) / 60000;
+    if (diffMenit > undoMenit) {
+      writeLogSafe({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'undo', detail: 'Undo melebihi batas waktu untuk stamp ' + stampRow.id_stamp, userAgent: userAgent });
+      return { ok: false, error: 'Terlalu lama, stamp tidak dapat diundurkan (batas ' + undoMenit + ' menit)' };
+    }
+
     const custRow = findRow(SHEET_NAMES.PELANGGAN, 1, stampRow.id_pelanggan);
     if (!custRow) {
       return { ok: false, error: 'Pelanggan tidak ditemukan' };
@@ -822,7 +745,6 @@ function undoStamp(params) {
     let newTersedia = Number(custRow.data[4] || 0);
     let newTotal = Number(custRow.data[5] || 0);
     let newTotalHadiah = Number(custRow.data[6] || 0);
-    let keterangan = 'Undo stamp ' + stampRow.id_stamp;
 
     if (tipe === 'tambah') {
       newTersedia = Math.max(0, newTersedia - jumlah);
@@ -830,7 +752,6 @@ function undoStamp(params) {
     } else if (tipe === 'redeem') {
       newTersedia = Math.max(0, newTersedia + Math.abs(jumlah));
       newTotalHadiah = Math.max(0, newTotalHadiah - 1);
-      // Kembalikan stok hadiah jika terbatas
       if (idHadiah) {
         const hadiahRow = findRow(SHEET_NAMES.HADIAH, 1, idHadiah);
         if (hadiahRow) {
@@ -842,7 +763,6 @@ function undoStamp(params) {
       }
     }
 
-    // Update Pelanggan
     updateRow(SHEET_NAMES.PELANGGAN, custRow.rowIndex, {
       5: newTersedia,
       6: newTotal,
@@ -850,7 +770,6 @@ function undoStamp(params) {
       10: now
     });
 
-    // Catat koreksi undo ke Stamp
     appendRow(SHEET_NAMES.STAMP, [
       generateId('S'),
       stampRow.id_pelanggan,
@@ -859,11 +778,11 @@ function undoStamp(params) {
       tipe === 'redeem' ? Math.abs(jumlah) : -Math.abs(jumlah),
       'koreksi',
       idHadiah,
-      keterangan,
+      undoMarker,
       now
     ]);
 
-    writeLog({ tipe: 'undo', idAktor: kasir.id_kasir, aksi: 'undo', detail: 'Undo ' + tipe + ' stamp ' + stampRow.id_stamp + ' untuk ' + stampRow.id_pelanggan, userAgent: userAgent });
+    writeLogSafe({ tipe: 'undo', idAktor: kasir.id_kasir, aksi: 'undo', detail: 'Undo ' + tipe + ' stamp ' + stampRow.id_stamp + ' untuk ' + stampRow.id_pelanggan, userAgent: userAgent });
 
     return {
       ok: true,
@@ -880,11 +799,6 @@ function undoStamp(params) {
   }
 }
 
-/**
- * Redeem hadiah (diproteksi LockService).
- * @param {Object} params { token, id_hadiah, sesi, userAgent }
- * @returns {Object}
- */
 function redeemReward(params) {
   const token = String(params.token || '').trim();
   const idHadiah = String(params.id_hadiah || '').trim();
@@ -902,7 +816,7 @@ function redeemReward(params) {
   const lock = LockService.getScriptLock();
   const lockAcquired = lock.tryLock(LOCK_TIMEOUT_MS);
   if (!lockAcquired) {
-    writeLog({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'redeem', detail: 'Gagal dapat lock untuk redeem, userAgent: ' + userAgent });
+    writeLogSafe({ tipe: 'error', idAktor: kasir.id_kasir, aksi: 'redeem', detail: 'Gagal dapat lock untuk redeem, userAgent: ' + userAgent });
     return { ok: false, error: 'Sistem sibuk, coba lagi sebentar' };
   }
 
@@ -938,19 +852,16 @@ function redeemReward(params) {
       return { ok: false, error: 'Pelanggan tidak ditemukan' };
     }
 
-    // Update Pelanggan
     updateRow(SHEET_NAMES.PELANGGAN, custRow.rowIndex, {
       5: newTersedia,
       7: newTotalHadiah,
       10: now
     });
 
-    // Kurangi stok hadiah (kecuali -1 tak terbatas)
     if (stok !== -1) {
       updateRow(SHEET_NAMES.HADIAH, hadiahRow.rowIndex, { 5: stok - 1 });
     }
 
-    // Catat ke Stamp (redeem)
     const idStamp = generateId('S');
     appendRow(SHEET_NAMES.STAMP, [
       idStamp,
@@ -964,7 +875,7 @@ function redeemReward(params) {
       now
     ]);
 
-    writeLog({ tipe: 'redeem', idAktor: kasir.id_kasir, aksi: 'redeem', detail: 'Redeem ' + hadiahRow.data[1] + ' (-' + biaya + ' stamp) untuk ' + card.id_pelanggan, userAgent: userAgent });
+    writeLogSafe({ tipe: 'redeem', idAktor: kasir.id_kasir, aksi: 'redeem', detail: 'Redeem ' + hadiahRow.data[1] + ' (-' + biaya + ' stamp) untuk ' + card.id_pelanggan, userAgent: userAgent });
 
     return {
       ok: true,
@@ -983,11 +894,6 @@ function redeemReward(params) {
   }
 }
 
-/**
- * Riwayat stamp/redeem pelanggan.
- * @param {string} idPelanggan
- * @returns {Object[]}
- */
 function getHistory(idPelanggan) {
   const all = getAllRows(SHEET_NAMES.STAMP);
   return all
@@ -1018,15 +924,6 @@ function getActiveRewards() {
     }));
 }
 
-/**
- * ============================ DASHBOARD ============================
- */
-
-/**
- * Ringkasan data untuk admin.
- * @param {Object} params { sesi }
- * @returns {Object}
- */
 function getDashboard(params) {
   const sesi = String(params.sesi || '').trim();
   const kasir = getKasirSesi(sesi);
@@ -1043,7 +940,6 @@ function getDashboard(params) {
   const totalStamp = pelanggan.reduce((sum, p) => sum + Number(p.total_stamp || 0), 0);
   const totalHadiah = pelanggan.reduce((sum, p) => sum + Number(p.total_hadiah || 0), 0);
 
-  // Hadiah populer: hitung redeem per id_hadiah
   const redeemCount = {};
   stamps.filter(s => String(s.tipe) === 'redeem' && s.id_hadiah).forEach(s => {
     redeemCount[s.id_hadiah] = (redeemCount[s.id_hadiah] || 0) + 1;
@@ -1072,10 +968,6 @@ function getDashboard(params) {
   };
 }
 
-/**
- * Konfigurasi publik untuk frontend.
- * @returns {Object}
- */
 function getPublicConfig() {
   return {
     business_name: getSetting('business_name') || 'Toko Kami',
@@ -1096,120 +988,136 @@ function getPublicConfig() {
  */
 
 function doGet(e) {
-  const action = (e && e.parameter && e.parameter.action) || 'page';
-  return route(action, e, 'GET');
+  return routeRequest(e, 'GET');
 }
 
 function doPost(e) {
-  const action = (e && e.parameter && e.parameter.action) || '';
-  return route(action, e, 'POST');
+  return routeRequest(e, 'POST');
 }
 
-function route(action, e, method) {
-  const userAgent = e && e.headers && e.headers['User-Agent'] ? e.headers['User-Agent'] : '';
-  const params = getParams(e, method);
+function routeRequest(e, method) {
+  const userAgent = (e && e.headers && e.headers['User-Agent']) ? e.headers['User-Agent'] : '';
+  const parsed = parseRequest(e, method);
 
   let result;
+  const act = String(parsed.action || '').trim();
   try {
-    switch (action) {
-      // Publik
-      case 'config':
-        result = getPublicConfig();
-        break;
-      case 'register':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = registerCustomer({ ...params, userAgent });
-        break;
-      case 'card':
-        result = getCardByToken(params.token);
-        if (!result) result = { ok: false, error: 'Token tidak ditemukan' };
-        else result = { ok: true, data: result };
-        break;
-      case 'dashboard':
-        if (method !== 'GET') throw new Error('Method not allowed');
-        result = getDashboard({ ...params, userAgent });
-        break;
-
-      // Kasir
-      case 'kasirLogin':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = kasirLogin({ ...params, userAgent });
-        break;
-      case 'stamp':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = addStamp({ ...params, userAgent });
-        break;
-      case 'undo':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = undoStamp({ ...params, userAgent });
-        break;
-      case 'redeem':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = redeemReward({ ...params, userAgent });
-        break;
-      case 'kasirCustomers':
-        if (method !== 'GET') throw new Error('Method not allowed');
-        result = { ok: true, data: searchCustomers(params.q) };
-        break;
-      case 'history':
-        if (method !== 'GET') throw new Error('Method not allowed');
-        result = { ok: true, data: getHistory(params.id_pelanggan) };
-        break;
-      case 'kasirLogout':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        hapusSesi(params.sesi);
-        result = { ok: true, data: { message: 'Logged out' } };
-        break;
-
-      // HTML pages (via HtmlService) - opsional
-      case 'page':
-      case 'kasir':
-      default:
-        return serveHtml(action, e);
-    }
+    result = dispatchAction(act, parsed.params, method, userAgent);
   } catch (err) {
-    writeLog({ tipe: 'error', idAktor: '', aksi: 'route:' + action, detail: err.toString(), userAgent: userAgent });
+    writeLogSafe({ tipe: 'error', idAktor: '', aksi: 'route:' + act, detail: err.toString(), userAgent: userAgent });
     result = { ok: false, error: 'Server error: ' + err.message };
+  }
+
+  if (result && typeof result === 'object' && result.ok === undefined) {
+    result = { ok: true, data: result };
+  }
+  if (!result || typeof result !== 'object') {
+    result = { ok: false, error: 'Respons tidak valid' };
+  }
+  if (result.ok === false && !result.error) {
+    result.error = 'Terjadi kesalahan';
   }
 
   return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function getParams(e, method) {
-  if (!e) return {};
-  const p = {};
-  if (e.parameter) {
+function parseRequest(e, method) {
+  const params = {};
+  let action = '';
+
+  if (e && e.parameter) {
     Object.keys(e.parameter).forEach(k => {
-      if (k !== 'action') p[k] = e.parameter[k];
+      if (k === 'action') {
+        if (!action) action = e.parameter[k];
+      } else {
+        params[k] = e.parameter[k];
+      }
     });
   }
-  if (method === 'POST' && e.postData && e.postData.contents) {
-    try {
-      const contentType = e.postData.type || '';
-      if (contentType.includes('application/json')) {
-        const body = JSON.parse(e.postData.contents);
-        Object.assign(p, body);
+
+  if (method === 'POST' && e && e.postData && e.postData.contents) {
+    const contents = String(e.postData.contents).trim();
+    const type = (e.postData.type || '').toLowerCase();
+    const looksLikeJson = contents.charAt(0) === '{' || type.indexOf('json') >= 0 || type.indexOf('text/plain') >= 0;
+    if (looksLikeJson) {
+      try {
+        const body = JSON.parse(contents);
+        if (body && typeof body === 'object') {
+          Object.keys(body).forEach(k => {
+            if (k === 'action') {
+              if (!action) action = body[k];
+            } else {
+              params[k] = body[k];
+            }
+          });
+        }
+      } catch (err) {
+        // Bukan JSON; gunakan parameter dari query string / form
       }
-      // application/x-www-form-urlencoded sudah di-parse oleh e.parameter
-    } catch (err) {
-      // ignore parse error
     }
   }
-  return p;
+
+  return { action: action, params: params };
 }
 
-function serveHtml(action, e) {
-  let templateName = 'index';
-  if (action === 'kasir') templateName = 'kasir';
+function dispatchAction(action, params, method, userAgent) {
+  switch (action) {
+    case 'config':
+      return { ok: true, data: getPublicConfig() };
 
-  const template = HtmlService.createTemplateFromFile('html/' + templateName);
-  template.config = getPublicConfig();
-  template.scriptUrl = ScriptApp.getService().getUrl();
+    case 'registerCustomer':
+    case 'register':
+      requirePost(method);
+      return registerCustomer({ ...params, userAgent });
 
-  return template.evaluate()
-    .setTitle(templateName === 'kasir' ? 'Kasir - E Loyalty Card' : 'E Loyalty Card')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    case 'getCard':
+    case 'card':
+      return getCardResponse(params.token);
+
+    case 'loginKasir':
+    case 'kasirLogin':
+      requirePost(method);
+      return kasirLogin({ ...params, userAgent });
+
+    case 'addStamp':
+    case 'stamp':
+      requirePost(method);
+      return addStamp({ ...params, userAgent });
+
+    case 'undoStamp':
+    case 'undo':
+      requirePost(method);
+      return undoStamp({ ...params, userAgent });
+
+    case 'redeemReward':
+    case 'redeem':
+      requirePost(method);
+      return redeemReward({ ...params, userAgent });
+
+    case 'getDashboard':
+    case 'dashboard':
+      return getDashboard({ ...params, userAgent });
+
+    case 'kasirCustomers':
+      return { ok: true, data: searchCustomers(params.q) };
+
+    case 'history':
+      return { ok: true, data: getHistory(params.id_pelanggan) };
+
+    case 'kasirLogout':
+      requirePost(method);
+      hapusSesi(params.sesi);
+      return { ok: true, data: { message: 'Logged out' } };
+
+    default:
+      return { ok: false, error: 'Action tidak dikenal: ' + (action || '(kosong)') };
+  }
+}
+
+function requirePost(method) {
+  if (method !== 'POST') {
+    throw new Error('Method not allowed, gunakan POST');
+  }
 }
 
 /**
