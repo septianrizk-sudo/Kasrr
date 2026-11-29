@@ -1,0 +1,328 @@
+/**
+ * E Loyalty Card Frontend - Unified for Customer & Kasir
+ * Supports: google.script.run (Apps Script HtmlService) and fetch (standalone).
+ */
+
+// ============ UNIFIED API HELPER ============
+async function api(action, params = {}) {
+  const useGS = typeof google !== 'undefined' && google.script && google.script.run;
+  if (useGS) {
+    return new Promise((resolve, reject) => {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(reject)
+        .apiCall(action, params);
+    });
+  }
+  const base = window.API_BASE || 'exec';
+  const url = base + '?action=' + encodeURIComponent(action) + '&' + new URLSearchParams(params || {}).toString();
+  return fetch(url).then(r => r.json());
+}
+
+// ============ DOM HELPERS ============
+function id(el) { return document.getElementById(el); }
+function qs(s) { return document.querySelector(s); }
+
+// ============ VALIDASI ============
+function isValidWA(input) { return /^(\+?62|0)8\d{8,11}$/.test(input); }
+function formatWA(noWa) {
+  if (!noWa) return '';
+  const cleaned = noWa.replace(/\D/g, '');
+  if (cleaned.startsWith('62')) return '+62 ' + cleaned.substring(2, 4) + '-' + cleaned.substring(4, 8) + '-' + cleaned.substring(8);
+  return noWa;
+}
+
+// ============ TOAST ============
+function showToast(message, type = 'success') {
+  const toast = id('toast');
+  if (!toast) return;
+  toast.textContent = message;
+  toast.className = 'toast ' + type;
+  toast.style.opacity = '0';
+  toast.style.transform = 'translateX(-50%) translateY(20px)';
+  requestAnimationFrame(() => {
+    toast.style.opacity = '1';
+    toast.style.transform = 'translateX(-50%) translateY(0)';
+  });
+  setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translateX(-50%) translateY(20px)'; }, 3000);
+}
+
+// ============ SETTINGS ============
+function getSetting(key) {
+  if (window.APP_CONFIG && window.APP_CONFIG[key]) return window.APP_CONFIG[key];
+  const defaults = {
+    'business_name': 'Toko Kami',
+    'stamp_per_transaksi': '1',
+    'target_stamp': '10',
+    'pesan_selamat': 'Selamat! Anda mendapat hadiah.',
+    'versi': '1.0.0'
+  };
+  return defaults[key] || '';
+}
+
+// ============ COLOR ============
+function getColorForName(name) {
+  const first = (name || '').charAt(0).toLowerCase();
+  const colors = {
+    'a': '#dc2626', 'b': '#fbbf24', 'c': '#059669', 'd': '#10b981',
+    'e': '#3b82f6', 'f': '#8b5cf6', 'g': '#84cc16', 'h': '#f59e0b',
+    'i': '#dc2626', 'j': '#fbbf24', 'k': '#059669', 'l': '#10b981',
+    'm': '#3b82f6', 'n': '#8b5cf6', 'o': '#84cc16', 'p': '#f59e0b',
+    'q': '#dc2626', 'r': '#fbbf24', 's': '#059669', 't': '#10b981',
+    'u': '#3b82f6', 'v': '#8b5cf6', 'w': '#84cc16', 'x': '#f59e0b',
+    'y': '#dc2626', 'z': '#fbbf24'
+  };
+  return colors[first] || '#64748b';
+}
+
+// ============ CUSTOMER PAGE ============
+function initCustomerPage() {
+  const form = id('wa-form');
+  if (!form) return;
+  form.addEventListener('submit', handleFormSubmit);
+}
+
+async function handleFormSubmit(e) {
+  e.preventDefault();
+  const noWa = id('no-wa').value.trim();
+  const nama = id('nama').value.trim();
+  const submitBtn = id('submit-btn');
+  if (!submitBtn) return;
+  if (!isValidWA(noWa)) { showToast('Nomor WhatsApp tidak valid', 'error'); return; }
+
+  submitBtn.disabled = true;
+  try {
+    const data = await api('register', { no_wa: noWa, nama });
+    if (data.ok) { updateCardDisplay(data.data); showPage('page-card'); }
+    else { showToast(data.error || 'Gagal', 'error'); }
+  } catch (err) { console.error(err); showToast('Kesalahan jaringan', 'error'); }
+  finally { submitBtn.disabled = false; }
+}
+
+function updateCardDisplay(cardData) {
+  if (!cardData) return;
+  const target = parseInt(getSetting('target_stamp') || '10', 10);
+  const totalStamp = cardData.total_stamp || 0;
+  const progress = Math.min(target, totalStamp);
+
+  id('customer-name').textContent = cardData.nama || 'Pelanggan';
+  id('customer-wa').textContent = formatWA(cardData.no_wa);
+  id('stamp-count').textContent = totalStamp;
+
+  const progressFill = id('progress-fill');
+  const progressText = id('progress-text');
+  const progressBar = id('progress-bar');
+  if (progressFill) progressFill.style.width = `${(progress / target) * 100}%`;
+  if (progressText) progressText.textContent = `${progress} / ${target} stamp`;
+  if (progressBar) { progressBar.setAttribute('aria-valuenow', progress); progressBar.setAttribute('aria-valuemin', 0); progressBar.setAttribute('aria-valuemax', 10); }
+
+  const avatar = id('avatar');
+  if (avatar) { avatar.textContent = (cardData.nama || 'Pelanggan').charAt(0).toUpperCase(); avatar.style.background = getColorForName(avatar.textContent); }
+
+  if (cardData?.token_qr) {
+    currentCardToken = cardData.token_qr;
+    const qrContainer = id('qr-code');
+    if (qrContainer) {
+      if (window.qrCodeInstance) { try { window.qrCodeInstance.remove(); } catch (e) {} }
+      window.qrCodeInstance = new QRCode(qrContainer, {
+        text: cardData.token_qr, width: 180, height: 180,
+        colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.H
+      });
+    }
+  } else { currentCardToken = null; }
+}
+
+function showPage(pageId) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  const t = document.getElementById(pageId);
+  if (t) t.classList.add('active');
+}
+
+// ============ KASIR STATE ============
+let kasirSesi = null;
+let kasirInfo = null;
+let currentCardToken = null;
+
+// ============ KASIR PAGE ============
+async function initKasirPage() {
+  const loginSec = qs('.login-section');
+  const scanSec = qs('.scan-section');
+  const actionsSec = qs('.actions-section');
+  if (!loginSec) return;
+
+  const kasir = await getKasirSession();
+  if (kasir) showKasirMainUI(kasir);
+  else showKasirLoginUI();
+}
+
+async function getKasirSession() {
+  const useGS = typeof google !== 'undefined' && google.script && google.script.run;
+  if (!useGS) return null;
+  return new Promise(resolve => {
+    google.script.run.withSuccessHandler(k => resolve(k)).withFailureHandler(() => resolve(null)).kasirCheckSesi();
+  });
+}
+
+function showKasirLoginUI() {
+  if (qs('.login-section')) qs('.login-section').style.display = 'block';
+  if (qs('.scan-section')) qs('.scan-section').style.display = 'none';
+  if (qs('.actions-section')) qs('.actions-section').style.display = 'none';
+  stopScanner();
+}
+
+function showKasirMainUI(info) {
+  if (qs('.login-section')) qs('.login-section').style.display = 'none';
+  if (qs('.scan-section')) qs('.scan-section').style.display = 'block';
+  if (qs('.actions-section')) qs('.actions-section').style.display = 'block';
+  if (id('btn-riwayat-pelanggan')) id('btn-riwayat-pelanggan').style.display = (info?.role === 'admin') ? 'block' : 'none';
+  if (id('btn-koreksi')) id('btn-koreksi').style.display = (info?.role === 'admin') ? 'block' : 'none';
+  if (id('kasir-nama')) id('kasir-nama').textContent = info?.nama || 'Kasir';
+}
+
+async function handleKasirLogin(e) {
+  e.preventDefault();
+  const username = id('kasir-username')?.value?.trim();
+  const pin = id('kasir-pin')?.value;
+  const btn = id('btn-login');
+  if (!username || !pin || !btn) return;
+
+  btn.disabled = true;
+  btn.textContent = 'Masuk...';
+  try {
+    const data = await api('kasirLogin', { username, pin });
+    if (data.ok) {
+      kasirSesi = data.data.sesi;
+      kasirInfo = { id_kasir: data.data.id_kasir, nama: data.data.nama, role: data.data.role };
+      showKasirMainUI(kasirInfo);
+    } else { showToast(data.error || 'Login gagal', 'error'); }
+  } catch (err) { console.error(err); showToast('Kesalahan jaringan', 'error'); }
+  finally { btn.disabled = false; btn.textContent = 'Masuk'; }
+}
+
+function handleKasirLogout() {
+  if (kasirSesi) {
+    api('kasirLogout', { sesi: kasirSesi });
+  }
+  kasirSesi = null;
+  kasirInfo = null;
+  stopScanner();
+  showKasirLoginUI();
+}
+
+// ============ QR SCANNER ============
+function startScanner() {
+  if (!window.Html5Qrcode) { showToast('Library scanner tidak dimuat', 'error'); return; }
+  const scanner = new Html5Qrcode('scan-area');
+  window.lastScanner = scanner;
+  scanner.start(
+    { facingMode: 'environment' },
+    { qrbox: 250, highlight: { borderColor: '#3b82f6', borderWidth: 2, alwaysShow: true }, tryHarder: true },
+    decodedText => { stopScanner(); processQRCode(decodedText); },
+    err => { console.log('QR scan error:', err); }
+  ).catch(err => { console.error('Gagal memulai scanner:', err); showToast('Tidak dapat memulai kamera', 'error'); });
+}
+
+function stopScanner() {
+  const video = id('scan-video');
+  const btnStart = id('btn-start-scan');
+  const btnStop = id('btn-stop-scan');
+  if (window.lastScanner) { window.lastScanner.stop().catch(() => {}); window.lastScanner = null; }
+  if (video) video.srcObject = null;
+  if (btnStart) btnStart.style.display = 'block';
+  if (btnStop) btnStop.style.display = 'none';
+}
+
+function processQRCode(token) {
+  if (!token) { showToast('QR tidak valid', 'error'); return; }
+  if (!kasirSesi) { showToast('Kasir belum login', 'error'); return; }
+  api('stamp', { token, sesi: kasirSesi }).then(data => {
+    if (data.ok) {
+      const cardRes = api('card', { token });
+      cardRes.then(card => { if (card.ok) updateCardDisplay(card.data); });
+      showToast(`Stamp ditambahkan (+${data.data.tambah || 1})`, 'success');
+      checkRewardEligibility();
+    } else { showToast(data.error || 'Gagal menambah stamp', 'error'); }
+  });
+}
+
+async function checkRewardEligibility() {
+  try {
+    const data = await api('card', { token: currentCardToken || '' });
+    if (!data.ok) return;
+    const totalStamp = data.data?.total_stamp || 0;
+    const target = parseInt(getSetting('target_stamp') || '10', 10);
+    if (totalStamp >= target) {
+      const hadiahRes = await api('getActiveRewards', {});
+      const hadiahList = hadiahRes.ok ? (hadiahRes.data || []) : [];
+      const hadiah = hadiahList[0];
+      if (hadiah) {
+        const ok = confirm(`Selamat! Anda mencapai target ${target} stamp.\nTukar hadiah "${hadiah.nama}" (butuh ${hadiah.biaya_stamp} stamp)?`);
+        if (ok) {
+          const redeemRes = await api('redeem', { token: currentCardToken || '', id_hadiah: hadiah.id_hadiah, sesi: kasirSesi });
+          if (redeemRes.ok) showToast(`Hadiah "${hadiah.nama}" berhasil ditukar`, 'success');
+          else showToast(redeemRes.error || 'Gagal tukar', 'error');
+        }
+      }
+    }
+  } catch (e) { console.error(e); }
+}
+
+// ============ RIWAYAT ============
+async function showRiwayatPelanggan() {
+  if (!kasirSesi) return;
+  const wa = prompt('Masukkan nomor WA pelanggan:', '');
+  if (!wa) return;
+  if (!isValidWA(wa)) { showToast('Format nomor tidak valid', 'error'); return; }
+  const res = await api('kasirCustomers', { q: wa, sesi: kasirSesi });
+  if (res.ok && res.data && res.data.length > 0) {
+    const p = res.data[0];
+    const hist = await api('history', { id_pelanggan: p.id_pelanggan, sesi: kasirSesi });
+    let html = `<strong>${p.nama}</strong> (${formatWA(p.no_wa)})<br><small>Stamp: ${p.stamp_tersedia} / ${getSetting('target_stamp') || 10}</small><hr>`;
+    html += '<ul>';
+    if (hist.ok && hist.data && hist.data.length) {
+      hist.data.forEach(h => {
+        const sign = h.jumlah > 0 ? '+' : '';
+        const date = h.created_at ? h.created_at.slice(0, 10) : '-';
+        html += `<li>${date} ${sign}${h.jumlah} [${h.tipe}] ${h.keterangan || ''}</li>`;
+      });
+    } else { html += '<li>Belum ada riwayat</li>'; }
+    html += '</ul>';
+    // Gunakan modal sederhana via prompt-like box
+    window.openDialog(html);
+  } else if (res.ok) { showToast('Pelanggan tidak ditemukan', 'error'); }
+  else { showToast(res.error || 'Gagal', 'error'); }
+}
+
+// ============ KOREKSI ============
+async function adjustStamp() {
+  if (!kasirSesi || kasirInfo?.role !== 'admin') { showToast('Hanya admin yang bisa koreksi', 'error'); return; }
+  const wa = prompt('Masukkan nomor WA pelanggan:', '');
+  if (!wa) return;
+  if (!isValidWA(wa)) { showToast('Format nomor tidak valid', 'error'); return; }
+  const res = await api('kasirCustomers', { q: wa, sesi: kasirSesi });
+  if (res.ok && res.data && res.data.length > 0) {
+    const p = res.data[0];
+    const delta = prompt(`Koreksi stamp untuk ${p.nama} (sekarang: ${p.stamp_tersedia}).\nMasukkan angka (+/-), misal +5 atau -3:`);
+    if (delta === null || delta === '') return;
+    const d = parseInt(delta, 10);
+    if (isNaN(d) || d === 0) { showToast('Delta harus angka non-nol', 'error'); return; }
+    const alasan = prompt('Alasan koreksi:', '');
+    if (!alasan) { showToast('Alasan koreksi wajib diisi', 'error'); return; }
+    const adjRes = await api('kasirAdjust', { id_pelanggan: p.id_pelanggan, delta: d, alasan, sesi: kasirSesi });
+    if (adjRes.ok) { showToast(`Koreksi berhasil: ${d > 0 ? '+' : ''}${d} stamp`, 'success'); }
+    else { showToast(adjRes.error || 'Gagal', 'error'); }
+  } else if (res.ok) { showToast('Pelanggan tidak ditemukan', 'error'); }
+}
+
+// ============ MAIN ============
+function initApp() {
+  if (id('page-input')) initCustomerPage();
+  if (id('page-kasir')) initKasirPage();
+}
+
+async function loadPublicConfig() {
+  const d = await api('config');
+  window.APP_CONFIG = d.ok ? d.data : {};
+}
+
+document.addEventListener('DOMContentLoaded', () => { initApp(); loadPublicConfig(); });

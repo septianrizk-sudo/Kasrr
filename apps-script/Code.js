@@ -5,24 +5,27 @@
 
 function doGet(e) {
   const action = (e && e.parameter && e.parameter.action) || 'page';
-  return route(action, e, 'GET');
+  const result = dispatch(action, e, 'GET');
+  return contentJson(result);
 }
 
 function doPost(e) {
   const action = (e && e.parameter && e.parameter.action) || '';
-  return route(action, e, 'POST');
+  const result = dispatch(action, e, 'POST');
+  return contentJson(result);
 }
 
 /**
- * Routing utama.
+ * Dispatch utama berdasarkan action + method + event.
  * @param {string} action
- * @param {Object} e - event object Apps Script
- * @param {string} method - 'GET' | 'POST'
- * @returns {GoogleAppsScript.Content.TextOutput}
+ * @param {Object} e
+ * @param {string} method
+ * @returns {Object} { ok, data, error }
  */
-function route(action, e, method) {
-  const userAgent = e && e.headers && e.headers['User-Agent'] ? e.headers['User-Agent'] : '';
+function dispatch(action, e, method) {
   const params = getParams(e, method);
+  const userAgent = (e && e.headers && e.headers['User-Agent']) ? e.headers['User-Agent'] : '';
+  const base = { ...params, userAgent };
 
   let result;
   try {
@@ -32,27 +35,26 @@ function route(action, e, method) {
         result = getPublicConfig();
         break;
       case 'register':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = registerCustomer({ ...params, userAgent });
+        if (method !== 'POST') return { ok: false, error: 'Method not allowed' };
+        result = registerCustomer(base);
         break;
       case 'card':
         result = getCardByToken(params.token);
         if (!result) result = { ok: false, error: 'Token tidak ditemukan' };
         else result = { ok: true, data: result };
         break;
-
       // Kasir
       case 'kasirLogin':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = kasirLogin({ ...params, userAgent });
+        if (method !== 'POST') return { ok: false, error: 'Method not allowed' };
+        result = kasirLogin(base);
         break;
       case 'stamp':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = addStamp({ ...params, userAgent });
+        if (method !== 'POST') return { ok: false, error: 'Method not allowed' };
+        result = addStamp(base);
         break;
       case 'redeem':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = redeemReward({ ...params, userAgent });
+        if (method !== 'POST') return { ok: false, error: 'Method not allowed' };
+        result = redeemReward(base);
         break;
       case 'kasirCustomers':
         result = { ok: true, data: searchCustomers(params.q) };
@@ -61,119 +63,130 @@ function route(action, e, method) {
         result = { ok: true, data: getHistory(params.id_pelanggan) };
         break;
       case 'kasirAdjust':
-        if (method !== 'POST') throw new Error('Method not allowed');
-        result = adjustStamp({ ...params, userAgent });
+        if (method !== 'POST') return { ok: false, error: 'Method not allowed' };
+        result = adjustStamp(base);
         break;
       case 'kasirLogout':
-        if (method !== 'POST') throw new Error('Method not allowed');
+        if (method !== 'POST') return { ok: false, error: 'Method not allowed' };
         hapusSesi(params.sesi);
         result = { ok: true, data: { message: 'Logged out' } };
         break;
-
-      // HTML pages (via HtmlService)
+      // HTML pages
       case 'page':
       case 'kasir':
       default:
-        return serveHtml(action, e);
+        return { html: action === 'kasir' ? 'kasir' : 'index' };
     }
   } catch (err) {
     writeLog({ tipe: 'error', idAktor: '', aksi: 'route:' + action, detail: err.toString(), userAgent });
     result = { ok: false, error: 'Server error: ' + err.message };
   }
 
-  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+  if (result && result.html) {
+    return { html: result.html };
+  }
+  if (result && result.ok === true) {
+    return result;
+  }
+  if (result && result.ok === false) {
+    return result;
+  }
+  // hasil fungsional
+  return { ok: true, data: result };
 }
 
 /**
- * Ekstrak parameter dari event.
+ * Ambil parameter dari event.
  * @param {Object} e
  * @param {string} method
  * @returns {Object}
  */
 function getParams(e, method) {
-  if (!e) return {};
   const p = {};
-  // Query string params
-  if (e.parameter) {
+  if (e && e.parameter) {
     Object.keys(e.parameter).forEach(k => {
       if (k !== 'action') p[k] = e.parameter[k];
     });
   }
-  // POST body (form atau JSON)
-  if (method === 'POST' && e.postData && e.postData.contents) {
+  if (method === 'POST' && e && e.postData && e.postData.contents) {
     try {
-      const contentType = e.postData.type || '';
-      if (contentType.includes('application/json')) {
-        const body = JSON.parse(e.postData.contents);
-        Object.assign(p, body);
-      } else if (contentType.includes('application/x-www-form-urlencoded')) {
-        // Form data sudah di-parse oleh e.parameter
+      const ct = (e.postData && e.postData.type) || '';
+      if (ct.includes('application/json')) {
+        Object.assign(p, JSON.parse(e.postData.contents));
       }
-    } catch (err) {
-      // ignore parse error
-    }
+    } catch (err) { }
   }
   return p;
 }
 
 /**
- * Sajikan HTML via HtmlService.
- * @param {string} action
- * @param {Object} e
- * @returns {GoogleAppsScript.HTML.HtmlOutput}
+ * Ubah hasil handler menjadi JSON response.
+ * Handler berupa {ok, data} atau {html: 'pageName'}.
+ * @param {Object} result
+ * @returns {Object}
  */
-function serveHtml(action, e) {
-  let templateName = 'index';
-  if (action === 'kasir') templateName = 'kasir';
+function contentJson(result) {
+  if (result && result.html) {
+    const templateName = result.html;
+    const template = HtmlService.createTemplateFromFile('html/' + templateName);
+    template.config = getPublicConfig();
+    template.scriptUrl = ScriptApp.getService().getUrl();
+    const out = template.evaluate()
+      .setTitle(templateName === 'kasir' ? 'Kasir - E Loyalty Card' : 'E Loyalty Card')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    return out;
+  }
+  const body = { ok: result.ok !== false, data: result.data || null, error: result.error || '' };
+  if (!result.ok) body.error = result.error || 'Error';
+  const textOut = ContentService.createTextOutput(JSON.stringify(body)).setMimeType(ContentService.MimeType.JSON);
+  return textOut;
+}
 
-  const template = HtmlService.createTemplateFromFile('html/' + templateName);
-  // Inject konfigurasi publik ke template
-  template.config = getPublicConfig();
-  template.scriptUrl = ScriptApp.getService().getUrl();
+/**
+ * API call untuk google.script.run (dipakai frontend HtmlService).
+ * @param {string} action
+ * @param {Object} params
+ * @returns {Object} { ok, data, error }
+ */
+function apiCall(action, params) {
+  const method = 'GET';
+  const e = { parameter: Object.assign({ action }, params || {}) };
+  const result = dispatch(action, e, method);
+  return result;
+}
 
-  return template.evaluate()
-    .setTitle(templateName === 'kasir' ? 'Kasir - E Loyalty Card' : 'E Loyalty Card')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+/**
+ * Cek sesi kasir (untuk google.script.run).
+ * @returns {Object|null}
+ */
+function kasirCheckSesi() {
+  const e = { parameter: {} };
+  // Sesi token tidak ada, kembalikan null
+  return null;
 }
 
 /**
  * Helper untuk testing manual di Apps Script editor.
  */
 function testSetup() {
-  // Set SHEET_ID di script properties
-  // PropertiesService.getScriptProperties().setProperty('SHEET_ID', 'YOUR_SPREADSHEET_ID');
   console.log('Set SHEET_ID di script properties, lalu jalankan initSheets()');
 }
 
 function initSheets() {
   const ss = getSpreadsheet();
-  // Buat 6 sheet dengan header
   Object.values(SHEET_NAMES).forEach(name => {
     const sheet = ss.getSheetByName(name) || ss.insertSheet(name);
     ensureHeader(sheet, name);
   });
-
-  // Isi pengaturan default
   setSetting('business_name', 'Toko Kami', 'Nama usaha');
   setSetting('stamp_per_transaksi', '1', 'Stamp per transaksi');
   setSetting('target_stamp', '10', 'Target stamp untuk hadiah');
   setSetting('pesan_selamat', 'Selamat! Anda mendapat hadiah.', 'Pesan saat mencapai target');
   setSetting('versi', '1.0.0', 'Versi aplikasi');
-
-  // Buat admin default (username: admin, PIN: 123456 - GANTI SEGERA)
   const adminHash = hashPin('123456', PIN_SALT);
   const adminId = generateId('K');
   const now = new Date().toISOString();
-  appendRow(SHEET_NAMES.KASIR, [
-    adminId,
-    'Administrator',
-    'admin',
-    adminHash,
-    'admin',
-    'aktif',
-    now
-  ]);
-
+  appendRow(SHEET_NAMES.KASIR, [adminId, 'Administrator', 'admin', adminHash, 'admin', 'aktif', now]);
   console.log('Sheets initialized. Admin: admin / 123456 (GANTI PIN SEGERA)');
 }
