@@ -1,0 +1,3 @@
+[build]
+  publish = "web"
+  # Tanpa langkah build (folder static langsung dipublikasikan)

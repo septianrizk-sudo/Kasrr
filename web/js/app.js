@@ -5,18 +5,26 @@
 
 // ============ UNIFIED API HELPER ============
 async function api(action, params = {}) {
-  const useGS = typeof google !== 'undefined' && google.script && google.script.run;
-  if (useGS) {
-    return new Promise((resolve, reject) => {
-      google.script.run
-        .withSuccessHandler(resolve)
-        .withFailureHandler(reject)
-        .apiCall(action, params);
-    });
+  const base = (window.APP_CONFIG && window.APP_CONFIG.API_URL) || '';
+  const apiUrl = String(base || '').replace(/\/+$/, '');
+  const isPlaceholder = !apiUrl || apiUrl === 'exec' || apiUrl.includes('ISI_URL_DEPLOY') || apiUrl.includes('YOUR_SCRIPT_ID');
+  if (isPlaceholder) {
+    showToast('Konfigurasi API_URL belum valid. Siapkan web/config.js dengan URL Web App Apps Script.', 'error');
+    return Promise.resolve({ ok: false, error: 'API_URL belum di-set' });
   }
-  const base = window.API_BASE || 'exec';
-  const url = base + '?action=' + encodeURIComponent(action) + '&' + new URLSearchParams(params || {}).toString();
-  return fetch(url).then(r => r.json());
+  const url = apiUrl + '?action=' + encodeURIComponent(action);
+  const hasParams = params && Object.keys(params).length > 0;
+  if (hasParams) {
+    const body = JSON.stringify({ action: action, ...params });
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: body
+    });
+    return response.json();
+  }
+  const response = await fetch(url);
+  return response.json();
 }
 
 // ============ DOM HELPERS ============
@@ -190,11 +198,9 @@ async function initKasirPage() {
 }
 
 async function getKasirSession() {
-  const useGS = typeof google !== 'undefined' && google.script && google.script.run;
-  if (!useGS) return null;
-  return new Promise(resolve => {
-    google.script.run.withSuccessHandler(k => resolve(k)).withFailureHandler(() => resolve(null)).kasirCheckSesi();
-  });
+  // Tidak ada endpoint cek session via Apps Script,
+  // langsung kembalikan null agar halaman kasir langsung tampil login.
+  return null;
 }
 
 function showKasirLoginUI() {
@@ -271,7 +277,7 @@ function processQRCode(token) {
   if (!kasirSesi) { showToast('Kasir belum login', 'error'); return; }
   api('stamp', { token, sesi: kasirSesi }).then(data => {
     if (data.ok) {
-      const cardRes = api('card', { token });
+      const cardRes = api('getCard', { token });
       cardRes.then(card => { if (card.ok) updateCardDisplay(card.data); });
       showToast(`Stamp ditambahkan (+${data.data.tambah || 1})`, 'success');
       checkRewardEligibility();
@@ -281,7 +287,7 @@ function processQRCode(token) {
 
 async function checkRewardEligibility() {
   try {
-    const data = await api('card', { token: currentCardToken || '' });
+    const data = await api('getCard', { token: currentCardToken || '' });
     if (!data.ok) return;
     const totalStamp = data.data?.total_stamp || 0;
     const target = parseInt(getSetting('target_stamp') || '10', 10);
