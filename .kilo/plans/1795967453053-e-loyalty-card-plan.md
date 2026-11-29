@@ -23,9 +23,8 @@
 
 ## 3. Struktur Folder
 
-```text
-/
-├── apps-script/
+```
+/apps-script/
 │   ├── Code.js                 # entry point doGet/doPost dan routing action
 │   ├── Auth.js                 # login kasir, sesi, hashing PIN
 │   ├── Customers.js            # registrasi, kartu, token QR
@@ -161,8 +160,8 @@ Semua endpoint berada pada satu Apps Script Web App. Pemanggilan memakai `action
 ## 7. Keamanan dan Validasi
 
 - Normalisasi nomor WA sebelum disimpan.
-- Token QR dibuat acak dan tidak mengandung nomor WA secara langsung.
-- Sesi kasir berumur pendek, disimpan di CacheService.
+- Token QR dibuat acak dan tidak mengandungi nomor WA secara langsung.
+- Sesi kasir berumur pendek, disimpan di CacheService Apps Script.
 - `LockService` dipakai saat menambah stamp agar tidak ada race condition.
 - Semua aksi penting dicatat di sheet `Log`.
 - Input divalidasi: nomor WA, username, PIN, token, dan ID hadiah.
