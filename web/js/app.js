@@ -67,6 +67,12 @@ async function api(action, params = {}) {
 function id(el) { return document.getElementById(el); }
 function qs(s) { return document.querySelector(s); }
 
+function setText(idName, value) {
+  const el = id(idName);
+  if (!el) { console.warn('Elemen tidak ditemukan: #' + idName); return; }
+  el.textContent = value;
+}
+
 // ============ VALIDASI ============
 function isValidWA(input) { return /^(\+?62|0)8\d{8,11}$/.test(input); }
 function formatWA(noWa) {
@@ -81,7 +87,7 @@ function formatWA(noWa) {
 function showToast(message, type = 'success') {
   const toast = id('toast');
   if (!toast) return;
-  toast.textContent = message;
+  setText('toast', message);
   toast.className = 'toast ' + type;
   toast.style.opacity = '0';
   toast.style.transform = 'translateX(-50%) translateY(20px)';
@@ -194,14 +200,13 @@ function updateCardDisplay(cardData) {
   const totalStamp = Number(cardData.total_stamp) || 0;
   const progress = Math.min(target, totalStamp);
 
-  const nameEl = id('customer-name');
-  if (nameEl) nameEl.textContent = cardData.nama || 'Pelanggan';
+  // Business name (dari config)
+  setText('business-name', window.APP_CONFIG?.business_name || 'Toko Kami');
 
-  const waEl = id('customer-wa');
-  if (waEl) waEl.textContent = formatWA(cardData.no_wa);
-
-  const stampEl = id('stamp-count');
-  if (stampEl) stampEl.textContent = totalStamp;
+  // Customer info
+  setText('customer-name', cardData.nama || 'Pelanggan');
+  setText('customer-wa', formatWA(cardData.no_wa));
+  setText('stamp-count', totalStamp);
 
   const progressFill = id('progress-fill');
   if (progressFill) progressFill.style.width = progress > 0 ? `${(progress / target) * 100}%` : '0%';
@@ -211,7 +216,7 @@ function updateCardDisplay(cardData) {
   if (progressBar) { progressBar.setAttribute('aria-valuenow', progress); progressBar.setAttribute('aria-valuemin', 0); progressBar.setAttribute('aria-valuemax', 10); }
 
   const avatar = id('avatar');
-  if (avatar) { const initial = (cardData.nama || 'Pelanggan').charAt(0).toUpperCase(); avatar.textContent = initial; avatar.style.background = getColorForName(initial); }
+  if (avatar) { const initial = (cardData.nama || 'Pelanggan').charAt(0).toUpperCase(); setText('avatar', initial); avatar.style.background = getColorForName(initial); }
 
   if (cardData?.token_qr) {
     currentCardToken = cardData.token_qr;
@@ -224,6 +229,20 @@ function updateCardDisplay(cardData) {
       });
     }
   } else { currentCardToken = null; }
+
+  renderRewards(window.APP_CONFIG?.hadiah || []);
+}
+
+function renderRewards(hadiahList) {
+  const list = id('rewards-list');
+  if (!list) { console.warn('Elemen tidak ditemukan: #rewards-list'); return; }
+  list.innerHTML = '';
+  (hadiahList || []).forEach(h => {
+    const li = document.createElement('li');
+    li.className = 'reward-item';
+    li.textContent = (h.nama || 'Hadiah') + ' — ' + (h.biaya_stamp || 0) + ' stamp';
+    list.appendChild(li);
+  });
 }
 
 function showPage(pageId) {
@@ -268,7 +287,7 @@ function showKasirMainUI(info) {
   if (qs('.actions-section')) qs('.actions-section').style.display = 'block';
   if (id('btn-riwayat-pelanggan')) id('btn-riwayat-pelanggan').style.display = (info?.role === 'admin') ? 'block' : 'none';
   if (id('btn-koreksi')) id('btn-koreksi').style.display = (info?.role === 'admin') ? 'block' : 'none';
-  if (id('kasir-nama')) id('kasir-nama').textContent = info?.nama || 'Kasir';
+  setText('kasir-nama', info?.nama || 'Kasir');
 }
 
 async function handleKasirLogin(e) {
@@ -426,6 +445,10 @@ async function loadPublicConfig() {
   const d = await api('config');
   const current = (window.APP_CONFIG && typeof window.APP_CONFIG === 'object') ? window.APP_CONFIG : {};
   window.APP_CONFIG = Object.assign({}, current, d && d.ok && d.data ? d.data : {});
+  // Set business name ke elemen jika sudah ada
+  if (id('business-name') && d && d.ok && d.data && d.data.business_name) {
+    setText('business-name', d.data.business_name);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', () => { initApp(); loadPublicConfig(); });
