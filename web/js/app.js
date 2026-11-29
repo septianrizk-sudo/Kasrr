@@ -75,11 +75,44 @@ function getColorForName(name) {
   return colors[first] || '#64748b';
 }
 
+// ============ DEVICE ID ============
+function getDeviceId() {
+  try {
+    const stored = localStorage.getItem('device_id');
+    if (stored) return stored;
+  } catch (e) {
+    // ignore localStorage errors (e.g., quota exceeded)
+  }
+
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return 'dev_' + crypto.randomUUID().replace(/-/g, '');
+  }
+
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let token = '';
+  for (let i = 0; i < 12; i++) {
+    token += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return 'dev_' + token;
+}
+
 // ============ CUSTOMER PAGE ============
 function initCustomerPage() {
   const form = id('wa-form');
   if (!form) return;
   form.addEventListener('submit', handleFormSubmit);
+  startCardPolling();
+}
+
+function startCardPolling() {
+  const poll = async () => {
+    if (!currentCardToken) return;
+    try {
+      const data = await api('getCard', { token: currentCardToken, device_id: getDeviceId() });
+      if (data.ok) updateCardDisplay(data.data);
+    } catch (e) { console.error('Card polling error:', e); }
+  };
+  setInterval(poll, 5000);
 }
 
 async function handleFormSubmit(e) {
@@ -92,7 +125,8 @@ async function handleFormSubmit(e) {
 
   submitBtn.disabled = true;
   try {
-    const data = await api('register', { no_wa: noWa, nama });
+    const deviceId = getDeviceId();
+    const data = await api('registerCustomer', { no_wa: noWa, nama, device_id: deviceId });
     if (data.ok) { updateCardDisplay(data.data); showPage('page-card'); }
     else { showToast(data.error || 'Gagal', 'error'); }
   } catch (err) { console.error(err); showToast('Kesalahan jaringan', 'error'); }
