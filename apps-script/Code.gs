@@ -1109,11 +1109,23 @@ function getPublicConfig() {
  */
 
 function doGet(e) {
-  return routeRequest(e, 'GET');
+  try {
+    return routeRequest(e, 'GET');
+  } catch (err) {
+    const msg = (err && err.message) ? err.message : String(err || 'Unknown error');
+    try { writeLogSafe({ tipe:'error', idAktor:'', aksi:'doGet', detail: msg, userAgent: '' }); } catch (e2) {}
+    return ContentService.createTextOutput(JSON.stringify({ ok:false, error: msg })).setMimeType(ContentService.MimeType.JSON);
+  }
 }
 
 function doPost(e) {
-  return routeRequest(e, 'POST');
+  try {
+    return routeRequest(e, 'POST');
+  } catch (err) {
+    const msg = (err && err.message) ? err.message : String(err || 'Unknown error');
+    try { writeLogSafe({ tipe:'error', idAktor:'', aksi:'doPost', detail: msg, userAgent: '' }); } catch (e2) {}
+    return ContentService.createTextOutput(JSON.stringify({ ok:false, error: msg })).setMimeType(ContentService.MimeType.JSON);
+  }
 }
 
 function routeRequest(e, method) {

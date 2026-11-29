@@ -21,17 +21,41 @@ async function api(action, params = {}) {
   }
   const url = apiUrl + '?action=' + encodeURIComponent(action);
   const hasParams = params && Object.keys(params).length > 0;
-  if (hasParams) {
-    const body = JSON.stringify({ action: action, ...params });
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: body
-    });
-    return response.json();
+  const fetchOptions = hasParams ? {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: action, ...params })
+  } : {};
+  let response;
+  try {
+    response = await fetch(url, fetchOptions);
+  } catch (err) {
+    const detail = err && err.message ? err.message : String(err);
+    console.error('[API] Gagal koneksi:', { action, url, error: err });
+    showToast('Masalah jaringan: ' + detail, 'error');
+    return { ok: false, error: 'Gagal koneksi: ' + detail };
   }
-  const response = await fetch(url);
-  return response.json();
+  if (!response.ok) {
+    const detail = 'HTTP ' + response.status + ' ' + (response.statusText || '');
+    console.error('[API] HTTP tidak OK:', { action, url, status: response.status, statusText: response.statusText });
+    showToast('Server menolak permintaan (' + detail + ')', 'error');
+    let bodyText = '';
+    try { bodyText = await response.text(); } catch (e) {}
+    return { ok: false, error: detail, status: response.status, body: bodyText };
+  }
+  const text = await response.text();
+  let data;
+  try { data = JSON.parse(text); } catch (err) {
+    console.error('[API] Respons bukan JSON:', { action, url, text: text.slice(0, 500), error: err });
+    showToast('Respons server tidak valid (bukan JSON)', 'error');
+    return { ok: false, error: 'Respons bukan JSON' };
+  }
+  if (data && data.ok === false) {
+    console.error('[API] Server mengembalikan error:', { action, data });
+    showToast(data.error || 'Permintaan gagal', 'error');
+    return data;
+  }
+  return data;
 }
 
 // ============ DOM HELPERS ============
