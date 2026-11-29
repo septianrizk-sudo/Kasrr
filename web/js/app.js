@@ -4,13 +4,20 @@
  */
 
 // ============ UNIFIED API HELPER ============
+function isApiUrlConfigured(url) {
+  const value = String(url || '').trim();
+  if (!value) return false;
+  if (value === 'exec') return false;
+  if (value.indexOf('ISI_URL_DEPLOY') >= 0 || value.indexOf('YOUR_SCRIPT_ID') >= 0) return false;
+  return value.indexOf('https://script.google.com/macros/s/') === 0;
+}
+
 async function api(action, params = {}) {
   const base = (window.APP_CONFIG && window.APP_CONFIG.API_URL) || '';
   const apiUrl = String(base || '').replace(/\/+$/, '');
-  const isPlaceholder = !apiUrl || apiUrl === 'exec' || apiUrl.includes('ISI_URL_DEPLOY') || apiUrl.includes('YOUR_SCRIPT_ID');
-  if (isPlaceholder) {
-    showToast('Konfigurasi API_URL belum valid. Siapkan web/config.js dengan URL Web App Apps Script.', 'error');
-    return Promise.resolve({ ok: false, error: 'API_URL belum di-set' });
+  if (!isApiUrlConfigured(apiUrl)) {
+    showToast('Konfigurasi API_URL belum valid. Set web/config.js dengan URL Web App Apps Script (diawali https://script.google.com/macros/s/ dan berakhiran /exec).', 'error');
+    return Promise.resolve({ ok: false, error: 'API_URL belum valid' });
   }
   const url = apiUrl + '?action=' + encodeURIComponent(action);
   const hasParams = params && Object.keys(params).length > 0;
@@ -362,7 +369,8 @@ function initApp() {
 
 async function loadPublicConfig() {
   const d = await api('config');
-  window.APP_CONFIG = d.ok ? d.data : {};
+  const current = (window.APP_CONFIG && typeof window.APP_CONFIG === 'object') ? window.APP_CONFIG : {};
+  window.APP_CONFIG = Object.assign({}, current, d && d.ok && d.data ? d.data : {});
 }
 
 document.addEventListener('DOMContentLoaded', () => { initApp(); loadPublicConfig(); });
