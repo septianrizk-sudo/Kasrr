@@ -363,7 +363,6 @@ function kasirLogin(params) {
 
   // PIN valid, create session
   const tokenSesi = generateId('sesi');
-  const cache = CacheService.getUserCache();
   cache.put(SESSION_PREFIX + tokenSesi, JSON.stringify({
     id_kasir: kasir.id_kasir,
     nama: kasir.nama,
