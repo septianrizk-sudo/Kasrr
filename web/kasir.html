@@ -10,11 +10,11 @@
 </head>
 <body>
   <div class="app">
-    <section id="page-kasir" class="page active" aria-labelledby="kasir-title">
+    <section id="page-kasir" class="page-active" aria-labelledby="kasir-title">
       <header class="page-header">
         <h1 id="kasir-title" class="page-title">Kasir - E Loyalty Card</h1>
         <p class="kasir-nama-display" id="kasir-nama">Kasir</p>
-        <button class="btn btn-ghost btn-icon" id="btn-logout" aria-label="Logout">
+        <button class="btn-btn-ghost-btn-icon" id="btn-logout" aria-label="Logout">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M9 12l2 2 4-4M4 6h16v16H4V6z"/>
           </svg>
@@ -22,7 +22,7 @@
         <div id="toast" class="toast" role="alert" aria-live="polite"></div>
       </header>
       <main class="page-content">
-        <div class="card kasir-card">
+        <div class="card-kasir-card">
           <div class="card-header">
             <div class="business-info">
               <h2 class="business-name" id="business-name">Toko Kami</h2>
@@ -42,7 +42,7 @@
                   <label for="kasir-pin" class="form-label">PIN</label>
                   <input type="password" id="kasir-pin" name="pin" class="form-input" placeholder="PIN" required>
                 </div>
-                <button type="submit" class="btn btn-primary btn-block" id="btn-login">Masuk</button>
+                <button type="submit" class="btn-btn-primary-btn-block" id="btn-login">Masuk</button>
               </form>
               <div id="login-error" style="color:red; margin-top:8px; font-size:0.9rem;"></div>
             </div>
@@ -52,16 +52,16 @@
               <p class="subtitle">Arahkan kamera ke QR pelanggan</p>
               <div class="scan-area" id="scan-area" style="position: relative; width: 100%; padding-top: 100%; background: #f8fafc; border-radius: 0.5rem; overflow: hidden;"></div>
               <div id="scan-error" style="color:red; margin-top:8px; font-size:0.9rem; display:none;"></div>
-              <button class="btn btn-ghost btn-block" id="btn-start-scan">Mulai Scan</button>
-              <button class="btn btn-secondary btn-block" id="btn-stop-scan">Stop Scan</button>
+              <button class="btn-btn-ghost-btn-block" id="btn-start-scan">Mulai Scan</button>
+              <button class="btn-btn-secondary-btn-block" id="btn-stop-scan">Stop Scan</button>
             </div>
 
             <div class="actions-section" style="display: none;">
               <h2 class="section-title">Aksi</h2>
-              <button class="btn btn-primary btn-block" id="btn-scan">Scan QR Pelanggan</button>
-              <button class="btn btn-secondary btn-block" id="btn-riwayat">Riwayat</button>
-              <button class="btn btn-secondary btn-block" id="btn-riwayat-pelanggan" style="display: none;">Riwayat Pelanggan</button>
-              <button class="btn btn-secondary btn-block" id="btn-koreksi" style="display: none;">Koreksi Stamp</button>
+              <button class="btn-btn-primary-btn-block" id="btn-scan">Scan QR Pelanggan</button>
+              <button class="btn-btn-secondary-btn-block" id="btn-riwayat">Riwayat</button>
+              <button class="btn-btn-secondary-btn-block" id="btn-riwayat-pelanggan" style="display: none;">Riwayat Pelanggan</button>
+              <button class="btn-btn-secondary-btn-block" id="btn-koreksi" style="display: none;">Koreksi Stamp</button>
             </div>
           </div>
         </div>
