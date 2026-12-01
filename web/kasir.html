@@ -19,6 +19,7 @@
             <path d="M9 12l2 2 4-4M4 6h16v16H4V6z"/>
           </svg>
         </button>
+        <div id="toast" class="toast" role="alert" aria-live="polite"></div>
       </header>
       <main class="page-content">
         <div class="card kasir-card">
@@ -43,6 +44,7 @@
                 </div>
                 <button type="submit" class="btn btn-primary btn-block" id="btn-login">Masuk</button>
               </form>
+              <div id="login-error" style="color:red; margin-top:8px; font-size:0.9rem;"></div>
             </div>
 
             <div class="scan-section" style="display: none;">
@@ -66,6 +68,11 @@
         </div>
       </main>
     </section>
+  </div>
+
+  <footer id="kasir-footer" style="margin-top: 20px; text-align: center; font-size: 0.85rem; color: #666;">
+    <span id="app-version">v1.0.0</span>
+  </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script src="config.js"></script>

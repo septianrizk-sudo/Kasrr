@@ -262,10 +262,14 @@ async function initKasirPage() {
   const scanSec = qs('.scan-section');
   const actionsSec = qs('.actions-section');
   if (!loginSec) return;
-
+  
   const kasir = await getKasirSession();
   if (kasir) showKasirMainUI(kasir);
-  else showKasirLoginUI();
+  else {
+    showKasirLoginUI();
+    const form = id('kasir-login-form');
+    if (form) form.addEventListener('submit', handleKasirLogin);
+  }
 }
 
 async function getKasirSession() {
@@ -295,16 +299,42 @@ async function handleKasirLogin(e) {
   const username = id('kasir-username')?.value?.trim();
   const pin = id('kasir-pin')?.value;
   const btn = id('btn-login');
-  if (!username || !pin || !btn) return;
+
+  // Validasi input
+  if (!username) {
+    showToast('Username wajib diisi', 'error');
+    return;
+  }
+  if (!pin) {
+    showToast('PIN wajib diisi', 'error');
+    return;
+  }
+  if (!/^\d{6}$/.test(pin)) {
+    showToast('PIN harus 6 digit', 'error');
+    return;
+  }
+  if (!btn) {
+    console.error('Tombol login tidak ditemukan');
+    return;
+  }
+
+  console.log('Login kasir: memulai request untuk username=' + username);
 
   btn.disabled = true;
-  btn.textContent = 'Masuk...';
+  btn.textContent = 'Memproses...';
   try {
     const data = await api('kasirLogin', { username, pin });
+    console.log('Login kasir: respons diterima, ok=' + data.ok + (data.ok ? ', sesi=' + data.data.sesi : ', error=' + data.error));
     if (data.ok) {
       kasirSesi = data.data.sesi;
       kasirInfo = { id_kasir: data.data.id_kasir, nama: data.data.nama, role: data.data.role };
+      // Simpan sesi di sessionStorage untuk bertahan di refresh
+      try {
+        sessionStorage.setItem('kasir_sesi', kasirSesi);
+        sessionStorage.setItem('kasir_info', JSON.stringify(kasirInfo));
+      } catch (sesErr) { console.error('Gagal menyimpan sesi ke sessionStorage:', sesErr); }
       showKasirMainUI(kasirInfo);
+      showToast('Login berhasil sebagai ' + kasirInfo.nama, 'success');
     } else { showToast(data.error || 'Login gagal', 'error'); }
   } catch (err) {
     console.error('Terjadi kesalahan di aplikasi:', err);
