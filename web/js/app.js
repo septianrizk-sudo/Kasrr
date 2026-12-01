@@ -270,6 +270,7 @@ async function initKasirPage() {
     const form = id('kasir-login-form');
     if (form) form.addEventListener('submit', handleKasirLogin);
   }
+  attachScanListeners();
 }
 
 async function getKasirSession() {
@@ -288,7 +289,6 @@ function showKasirLoginUI() {
 function showKasirMainUI(info) {
   if (qs('.login-section')) qs('.login-section').style.display = 'none';
   if (qs('.scan-section')) qs('.scan-section').style.display = 'block';
-  attachScanListeners();
   if (qs('.actions-section')) qs('.actions-section').style.display = 'block';
   if (id('btn-riwayat-pelanggan')) id('btn-riwayat-pelanggan').style.display = (info?.role === 'admin') ? 'block' : 'none';
   if (id('btn-koreksi')) id('btn-koreksi').style.display = (info?.role === 'admin') ? 'block' : 'none';
@@ -433,17 +433,26 @@ async function stopScanner() {
   if (btnStop) btnStop.disabled = true;
 }
 
+let scanListenerAttached = false;
 function attachScanListeners() {
-  const startBtn = id('btn-start-scan');
-  const stopBtn = id('btn-stop-scan');
-  if (startBtn) {
-    startBtn.removeEventListener('click', startScanner);
-    startBtn.addEventListener('click', startScanner);
-  }
-  if (stopBtn) {
-    stopBtn.removeEventListener('click', stopScanner);
-    stopBtn.addEventListener('click', stopScanner);
-  }
+  if (scanListenerAttached) return;
+  scanListenerAttached = true;
+  document.addEventListener('click', e => {
+    const startBtn = e.target && e.target.closest ? e.target.closest('#btn-start-scan') : null;
+    const stopBtn = e.target && e.target.closest ? e.target.closest('#btn-stop-scan') : null;
+    if (startBtn) {
+      console.log('klik scan:', startBtn.id);
+      showToast('Memeriksa kamera...', 'info');
+      startScanner();
+      return;
+    }
+    if (stopBtn) {
+      console.log('klik scan:', stopBtn.id);
+      showToast('Scan dihentikan', 'info');
+      stopScanner();
+    }
+  });
+  // logout button still stops scanner
   const logoutBtn = id('btn-logout');
   if (logoutBtn) {
     logoutBtn.removeEventListener('click', stopScanner);
