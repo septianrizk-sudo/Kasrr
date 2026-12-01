@@ -359,47 +359,96 @@ function handleKasirLogout() {
 }
 
 // ============ QR SCANNER ============
-function startScanner() {
-  if (!window.Html5Qrcode) { showToast('Library scanner tidak dimuat', 'error'); return; }
-  const scanner = new Html5Qrcode('scan-area');
-  window.lastScanner = scanner;
-  scanner.start(
-    { facingMode: 'environment' },
-    { qrbox: 250, highlight: { borderColor: '#3b82f6', borderWidth: 2, alwaysShow: true }, tryHarder: true },
-    decodedText => { stopScanner(); processQRCode(decodedText); },
-    err => { console.log('QR scan error:', err); }
-  ).catch(err => { console.error('Gagal memulai scanner:', err); showToast('Tidak dapat memulai kamera', 'error'); });
+function onScanSuccess(decodedText) {
+  const text = decodedText || '';
+  showToast(`QR terbaca: ${text.slice(0, 6)}`, 'success');
+  stopScanner();
 }
 
-function stopScanner() {
-  const video = id('scan-video');
+async function startScanner() {
+  const scanErr = id('scan-error');
+  if (typeof Html5Qrcode === 'undefined') {
+    const msg = 'Library pemindai QR tidak dimuat. Periksa koneksi internet.';
+    if (scanErr) { scanErr.textContent = msg; scanErr.style.display = 'block'; }
+    showToast(msg, 'error');
+    return;
+  }
+  if (scanErr) scanErr.style.display = 'none';
   const btnStart = id('btn-start-scan');
   const btnStop = id('btn-stop-scan');
-  if (window.lastScanner) { window.lastScanner.stop().catch(() => {}); window.lastScanner = null; }
-  if (video) video.srcObject = null;
-  if (btnStart) btnStart.style.display = 'block';
-  if (btnStop) btnStop.style.display = 'none';
+  if (btnStart) btnStart.disabled = true;
+  if (btnStop) btnStop.disabled = false;
+  const scanner = new Html5Qrcode('scan-area');
+  window.lastScanner = scanner;
+  const config = { fps: 10, qrbox: 250 };
+  try {
+    await scanner.start({ facingMode: 'environment' }, config, onScanSuccess, () => {});
+  } catch (envErr) {
+    const code = envErr && envErr.name ? envErr.name : '';
+    const isNotAllowed = code === 'NotAllowedError';
+    const isNotFound = code === 'NotFoundError';
+    const isNotReadable = code === 'NotReadableError';
+    const isInsecure = /insecure|HTTPS/i.test(String(envErr.message || ''));
+    let msg = 'Gagal memulai kamera.';
+    if (isNotAllowed) msg = 'Izin kamera ditolak. Berikan izin untuk menggunakan kamera.';
+    else if (isNotFound) msg = 'Kamera tidak ditemukan.';
+    else if (isNotReadable) msg = 'Kamera tidak dapat diakses.';
+    else if (isInsecure) msg = 'Kamera memerlukan HTTPS. Gunakan HTTPS untuk akses kamera.';
+    else msg += ' Coba kamera lain.';
+    if (scanErr) { scanErr.textContent = msg; scanErr.style.display = 'block'; }
+    showToast(msg, 'error');
+    console.error('Environment camera failed:', envErr);
+    try {
+      await scanner.start({ facingMode: 'user' }, config, onScanSuccess, () => {});
+    } catch (userErr) {
+      const code2 = userErr && userErr.name ? userErr.name : '';
+      let msg2 = 'Gagal memulai kamera.';
+      if (code2 === 'NotAllowedError') msg2 = 'Izin kamera ditolak.';
+      else if (code2 === 'NotFoundError') msg2 = 'Kamera tidak ditemukan.';
+      else if (code2 === 'NotReadableError') msg2 = 'Kamera tidak dapat diakses.';
+      else if (/insecure|HTTPS/i.test(String(userErr.message || ''))) msg2 = 'Kamera memerlukan HTTPS.';
+      if (scanErr) { scanErr.textContent = msg2; scanErr.style.display = 'block'; }
+      showToast(msg2, 'error');
+      console.error('User camera failed:', userErr);
+      if (btnStart) btnStart.disabled = false;
+      if (btnStop) btnStop.disabled = true;
+    }
+  }
+}
+
+async function stopScanner() {
+  const btnStart = id('btn-start-scan');
+  const btnStop = id('btn-stop-scan');
+  try {
+    if (window.lastScanner) {
+      await window.lastScanner.stop();
+      window.lastScanner.clear();
+      window.lastScanner = null;
+    }
+  } catch (err) {
+    console.error('Gagal menghentikan scanner:', err);
+    window.lastScanner = null;
+  }
+  if (btnStart) btnStart.disabled = false;
+  if (btnStop) btnStop.disabled = true;
 }
 
 function attachScanListeners() {
-   const startBtn = document.getElementById('btn-start-scan');
-   const stopBtn = document.getElementById('btn-stop-scan');
-
-   if (startBtn) {
-      startBtn.removeEventListener('click', startScanner);
-      startBtn.addEventListener('click', () => {
-          console.log('Start scan clicked');
-          showToast('Scan dimulai', 'info');
-      });
-   }
-
-   if (stopBtn) {
-      stopBtn.removeEventListener('click', stopScanner);
-      stopBtn.addEventListener('click', () => {
-          console.log('Stop scan clicked');
-          showToast('Scan dihentikan', 'info');
-      });
-   }
+  const startBtn = id('btn-start-scan');
+  const stopBtn = id('btn-stop-scan');
+  if (startBtn) {
+    startBtn.removeEventListener('click', startScanner);
+    startBtn.addEventListener('click', startScanner);
+  }
+  if (stopBtn) {
+    stopBtn.removeEventListener('click', stopScanner);
+    stopBtn.addEventListener('click', stopScanner);
+  }
+  const logoutBtn = id('btn-logout');
+  if (logoutBtn) {
+    logoutBtn.removeEventListener('click', stopScanner);
+    logoutBtn.addEventListener('click', stopScanner);
+  }
 }
 
 function processQRCode(token) {
@@ -504,3 +553,4 @@ async function loadPublicConfig() {
 }
 
 document.addEventListener('DOMContentLoaded', () => { initApp(); loadPublicConfig(); });
+window.addEventListener('beforeunload', stopScanner);
