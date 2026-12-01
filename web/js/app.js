@@ -288,6 +288,7 @@ function showKasirLoginUI() {
 function showKasirMainUI(info) {
   if (qs('.login-section')) qs('.login-section').style.display = 'none';
   if (qs('.scan-section')) qs('.scan-section').style.display = 'block';
+  attachScanListeners();
   if (qs('.actions-section')) qs('.actions-section').style.display = 'block';
   if (id('btn-riwayat-pelanggan')) id('btn-riwayat-pelanggan').style.display = (info?.role === 'admin') ? 'block' : 'none';
   if (id('btn-koreksi')) id('btn-koreksi').style.display = (info?.role === 'admin') ? 'block' : 'none';
@@ -378,6 +379,27 @@ function stopScanner() {
   if (video) video.srcObject = null;
   if (btnStart) btnStart.style.display = 'block';
   if (btnStop) btnStop.style.display = 'none';
+}
+
+function attachScanListeners() {
+   const startBtn = document.getElementById('btn-start-scan');
+   const stopBtn = document.getElementById('btn-stop-scan');
+
+   if (startBtn) {
+      startBtn.removeEventListener('click', startScanner);
+      startBtn.addEventListener('click', () => {
+          console.log('Start scan clicked');
+          showToast('Scan dimulai', 'info');
+      });
+   }
+
+   if (stopBtn) {
+      stopBtn.removeEventListener('click', stopScanner);
+      stopBtn.addEventListener('click', () => {
+          console.log('Stop scan clicked');
+          showToast('Scan dihentikan', 'info');
+      });
+   }
 }
 
 function processQRCode(token) {
