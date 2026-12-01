@@ -255,6 +255,11 @@ function showPage(pageId) {
 let kasirSesi = null;
 let kasirInfo = null;
 let currentCardToken = null;
+let scanningInProgress = false;
+let lastToken = null;
+let lastRequestStart = 0;
+const ANTI_GANDAL_TIME = 3000; // ms
+let lastStampId = null;
 
 // ============ KASIR PAGE ============
 async function initKasirPage() {
@@ -359,13 +364,75 @@ function handleKasirLogout() {
 }
 
 // ============ QR SCANNER ============
-function onScanSuccess(decodedText) {
-  const text = decodedText || '';
-  showToast(`QR terbaca: ${text.slice(0, 6)}`, 'success');
-  stopScanner();
+async function onScanSuccess(decodedText) {
+  const token = (decodedText || '').trim();
+  if (!token) { showToast('QR tidak valid', 'error'); return; }
+  if (scanningInProgress) { showToast('Scan sedang berjalan, tunggu...', 'info'); return; }
+  if (lastToken === token && Date.now() - lastRequestStart < ANTI_GANDAL_TIME) {
+    showToast('Silakan beri jeda 3 detik sebelum memindai lagi', 'info');
+    return;
+  }
+  scanningInProgress = true;
+  lastToken = token;
+  lastRequestStart = Date.now();
+  showToast('Memproses...', 'info');
+  try {
+    const res = await api('stamp', { token, sesi: kasirSesi });
+    if (res && res.ok) {
+      const playerName = res.data?.nama || 'Pelanggan';
+      const stampCount = res.data?.tambah || 0;
+      showToast(`${playerName}: ${stampCount} / 10 stamp`, 'success');
+      const panel = id('scan-result-panel');
+      if (panel) {
+        panel.innerHTML = '';
+        const p = document.createElement('p');
+        p.textContent = `${playerName}: ${stampCount} / 10 stamp`;
+        panel.appendChild(p);
+        if (res.data?.id_stamp) {
+          const undoBtn = document.createElement('button');
+          undoBtn.className = 'btn btn-primary btn-block';
+          undoBtn.textContent = 'Undo';
+          undoBtn.addEventListener('click', async () => {
+            try {
+              const undoRes = await api('undoStamp', { id_stamp: res.data.id_stamp, sesi: kasirSesi });
+              if (undoRes.ok) showToast('Stamp dibatalkan', 'info');
+              else showToast(undoRes.error || 'Gagal undo', 'error');
+            } catch (e) { console.error('undo error', e); showToast('Gagal undo', 'error'); }
+          });
+          panel.appendChild(undoBtn);
+        }
+      }
+      lastStampId = res.data?.id_stamp || null;
+      const target = parseInt(getSetting('target_stamp') || '10', 10) || 10;
+      if (stampCount >= target) {
+        const redeemSection = id('redeem-section');
+        if (redeemSection) redeemSection.style.display = 'block';
+        const daftarHadiah = id('daftar-hadiah');
+        if (daftarHadiah) {
+          daftarHadiah.textContent = 'Stamp cukup untuk hadiah. Hadiah tersedia: ' + (window.APP_CONFIG?.hadiah || []).map(h => (h.nama || 'Hadiah') + ' (' + (h.biaya_stamp || 0) + ' stamp)').join(', ');
+        }
+        const redeemBtn = id('btn-redeem');
+        if (redeemBtn) redeemBtn.style.display = 'block';
+      }
+    } else {
+      const errMsg = (res && res.error) || 'Gagal menambah stamp';
+      showToast(errMsg, 'error');
+      const lower = String(errMsg).toLowerCase();
+      if (lower.includes('sesi') || lower.includes('session') || lower.includes('expir')) {
+        showKasirLoginUI();
+      }
+    }
+  } catch (e) {
+    console.error('API stamp error', e);
+    showToast('Gagal menghubungi server', 'error');
+  } finally {
+    try { await stopScanner(); } catch (e) {}
+    scanningInProgress = false;
+  }
 }
 
 async function startScanner() {
+  if (scanningInProgress) { showToast('Scan sedang berjalan, tunggu...', 'info'); return; }
   const scanErr = id('scan-error');
   if (typeof Html5Qrcode === 'undefined') {
     const msg = 'Library pemindai QR tidak dimuat. Periksa koneksi internet.';
@@ -378,6 +445,7 @@ async function startScanner() {
   const btnStop = id('btn-stop-scan');
   if (btnStart) btnStart.disabled = true;
   if (btnStop) btnStop.disabled = false;
+  scanningInProgress = true;
   const scanner = new Html5Qrcode('scan-area');
   window.lastScanner = scanner;
   const config = { fps: 10, qrbox: 250 };
@@ -412,6 +480,7 @@ async function startScanner() {
       console.error('User camera failed:', userErr);
       if (btnStart) btnStart.disabled = false;
       if (btnStop) btnStop.disabled = true;
+      scanningInProgress = false;
     }
   }
 }
@@ -419,6 +488,7 @@ async function startScanner() {
 async function stopScanner() {
   const btnStart = id('btn-start-scan');
   const btnStop = id('btn-stop-scan');
+  const btnNext = id('btn-scan-next');
   try {
     if (window.lastScanner) {
       await window.lastScanner.stop();
@@ -431,6 +501,8 @@ async function stopScanner() {
   }
   if (btnStart) btnStart.disabled = false;
   if (btnStop) btnStop.disabled = true;
+  if (btnNext) btnNext.style.display = 'block';
+  scanningInProgress = false;
 }
 
 let scanListenerAttached = false;
@@ -440,6 +512,7 @@ function attachScanListeners() {
   document.addEventListener('click', e => {
     const startBtn = e.target && e.target.closest ? e.target.closest('#btn-start-scan') : null;
     const stopBtn = e.target && e.target.closest ? e.target.closest('#btn-stop-scan') : null;
+    const nextBtn = e.target && e.target.closest ? e.target.closest('#btn-scan-next') : null;
     if (startBtn) {
       console.log('klik scan:', startBtn.id);
       showToast('Memeriksa kamera...', 'info');
@@ -450,6 +523,12 @@ function attachScanListeners() {
       console.log('klik scan:', stopBtn.id);
       showToast('Scan dihentikan', 'info');
       stopScanner();
+      return;
+    }
+    if (nextBtn) {
+      console.log('klik scan:', nextBtn.id);
+      showToast('Memeriksa kamera...', 'info');
+      startScanner();
     }
   });
   // logout button still stops scanner
@@ -457,6 +536,20 @@ function attachScanListeners() {
   if (logoutBtn) {
     logoutBtn.removeEventListener('click', stopScanner);
     logoutBtn.addEventListener('click', stopScanner);
+  }
+  // redeem button placeholder
+  const redeemBtn = id('btn-redeem');
+  if (redeemBtn) {
+    redeemBtn.addEventListener('click', async () => {
+      // simple redeem: use default hadiah id from config
+      const hadiah = (window.APP_CONFIG?.hadiah || [])[0];
+      if (!hadiah) { showToast('Tidak ada hadiah tersedia', 'error'); return; }
+      try {
+        const res = await api('redeem', { token: lastToken || '', id_hadiah: hadiah.id_hadiah, sesi: kasirSesi });
+        if (res.ok) showToast('Hadiah ditukar: ' + (hadiah.nama || ''), 'success');
+        else showToast(res.error || 'Gagal tukar', 'error');
+      } catch (e) { console.error('redeem error', e); showToast('Gagal tukar', 'error'); }
+    });
   }
 }
 
