@@ -160,6 +160,93 @@ function cekDatabase() {
   rows.forEach(r => Logger.log('  - ' + r.name + ': ' + r.rows + ' baris'));
 }
 
+/**
+ * Buat kasir baru dengan validasi PIN 6 digit dan username unik.
+ * @param {string} nama Nama kasir
+ * @param {string} username Username kasir
+ * @param {string} pin PIN 6 digit
+ * @param {string} role Role kasir (misal 'admin' atau 'kasir')
+ * @returns {Object} { ok: boolean, data: {id_kasir, nama, username, role} } atau error
+ */
+function buatKasir(nama, username, pin, role) {
+  const PIN_SALT = 'e-loyalty-card-kasir-salt-v1';
+  const pinStr = String(pin);
+  if (!/^\d{6}$/.test(pinStr)) {
+    return { ok: false, error: 'PIN harus 6 digit' };
+  }
+
+  const existing = findRow(SHEET_NAMES.KASIR, 3, username); // kolom 3 = username
+  if (existing) {
+    return { ok: false, error: 'Username sudah ada' };
+  }
+
+  const id_kasir = generateId('K');
+  const password_hash = hashPin(pinStr, PIN_SALT);
+  const now = new Date().toISOString();
+
+  const row = [
+    id_kasir,
+    nama,
+    username,
+    password_hash,
+    role,
+    'aktif',
+    '',
+    now
+  ];
+
+  appendRow(SHEET_NAMES.KASIR, row);
+
+  writeLogSafe({ tipe: 'buatKasir', idAktor: id_kasir, aksi: 'buatKasir', detail: 'Buat kasir ' + nama + ' (' + username + ') dengan role ' + role, userAgent: '' });
+
+  return { ok: true, data: { id_kasir: id_kasir, nama: nama, username: username, role: role } };
+}
+
+/**
+ * Wrapper mudah dari editor: jalankan buatKasir Admin.
+ */
+function jalankanBuatKasir() {
+  buatKasir('Admin', 'admin', 'GANTI_PIN', 'admin');
+}
+
+/**
+ * Isi data awal (Hadiah, Menu, Pengaturan) jika kosong; aman dijalankan ulang tanpa duplikat.
+ */
+function isiDataAwal() {
+  const ss = getSpreadsheet();
+  const now = new Date().toISOString();
+
+  const hadiahSheet = getSheet(SHEET_NAMES.HADIAH);
+  const hadiahHeader = getHeaderRow(SHEET_NAMES.HADIAH);
+  const hadiahIdCol = hadiahHeader.indexOf('id_hadiah') + 1;
+  const hadiahRows = [
+    ['H001', 'Diskon 10%', 'Diskon 10% dengan 5 stamp', 5, -1, 'aktif', now],
+    ['H002', 'Gratis 1 menu', 'Gratis 1 menu dengan 10 stamp', 10, -1, 'aktif', now]
+  ];
+  hadiahRows.forEach(r => {
+    if (findRow(SHEET_NAMES.HADIAH, hadiahIdCol, r[0]) === null) {
+      hadiahSheet.appendRow(r);
+    }
+  });
+
+  const menuSheet = getSheet(SHEET_NAMES.MENU);
+  const menuHeader = getHeaderRow(SHEET_NAMES.MENU);
+  const menuIdCol = menuHeader.indexOf('id_menu') + 1;
+  const menuRow = ['M001', 'Menu Default', true, 'aktif', now];
+  if (findRow(SHEET_NAMES.MENU, menuIdCol, menuRow[0]) === null) {
+    menuSheet.appendRow(menuRow);
+  }
+
+  DEFAULT_SETTINGS.forEach(rowData => {
+    const key = String(rowData[0] || '');
+    const value = rowData[1];
+    const description = rowData[2] || '';
+    if (findRow(SHEET_NAMES.PENGATURAN, 1, key) === null) {
+      getSheet(SHEET_NAMES.PENGATURAN).appendRow([key, value, description]);
+    }
+  });
+}
+
 function getSheet(name) {
   const ss = getSpreadsheet();
   let sheet = ss.getSheetByName(name);
@@ -168,6 +255,35 @@ function getSheet(name) {
     ensureHeader(sheet, name);
   }
   return sheet;
+}
+
+/**
+ * Helper: dapatkan header row (baris 1) dari sheet
+ */
+function getHeaderRow(sheetName) {
+  const sheet = getSheet(sheetName);
+  return sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+}
+
+/**
+ * Helper: dapatkan indeks kolom (1-based) dari header
+ */
+function headerIndex(headerRow, key) {
+  const headers = headerRow.map(h => String(h).trim());
+  const idx = headers.indexOf(String(key).trim());
+  return idx + 1;
+}
+
+/**
+ * Helper: cek duplikat baris berdasarkan nilai di kolom 1 (id)
+ */
+function appendIfNotExists(sheetName, row) {
+  const sheet = getSheet(sheetName);
+  const idCol = 1;
+  const exists = findRow(sheet, 1, row[0]) !== null;
+  if (!exists) {
+    appendRow(sheet, row);
+  }
 }
 
 function ensureHeader(sheet, name) {
