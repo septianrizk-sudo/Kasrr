@@ -56,7 +56,7 @@ async function api(action, params = {}) {
     return { ok: false, error: 'Respons bukan JSON' };
   }
   if (data && data.ok === false) {
-    console.error('[API] Server mengembalikan error:', { action, data });
+    console.warn('[API] ' + action + ': ' + (data.error || 'Permintaan gagal'));
     showToast(data.error || 'Permintaan gagal', 'error');
     return data;
   }
@@ -84,9 +84,30 @@ function formatWA(noWa) {
 }
 
 // ============ TOAST ============
+let toastHistory = []; // array of {msg, time}
+
+// cek apakah pesan yang sama sudah ditampilkan dalam 5 detik terakhir
+function isRecentToast(msg) {
+  const now = Date.now();
+  for (const t of toastHistory) {
+    if (t.msg === msg && now - t.time < 5000) return true;
+  }
+  return false;
+}
+
+// buat catatan toast baru dan bersihkan yang lama
+function addToastRecord(msg) {
+  toastHistory.push({ msg, time: Date.now() });
+  // hapus catatan lebih tua dari 30 detik
+  toastHistory = toastHistory.filter(t => Date.now() - t.time < 30000);
+}
+
 function showToast(message, type = 'success') {
   const toast = id('toast');
   if (!toast) return;
+  // jangan tampilkan pesan yang sama dalam 5 detik terakhir
+  if (isRecentToast(message)) return;
+  addToastRecord(message);
   setText('toast', message);
   toast.className = 'toast ' + type;
   toast.style.opacity = '0';
@@ -155,18 +176,81 @@ function initCustomerPage() {
   startCardPolling();
 }
 
-function startCardPolling() {
-  const poll = async () => {
-    if (!currentCardToken) return;
-    try {
-      const data = await api('getCard', { token: currentCardToken, device_id: getDeviceId() });
-      if (data.ok) updateCardDisplay(data.data);
-    } catch (e) {
-      if (e instanceof TypeError) console.error('Card polling: masalah jaringan:', e);
-      else console.error('Card polling: kesalahan aplikasi:', e);
+function stopCardPolling() {
+  pollStopped = true;
+  pollActive = false;
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState === 'visible' && !pollStopped && pollActive) {
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    scheduleNextPoll();
+  }
+}
+
+function scheduleNextPoll() {
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  if (pollStopped) return;
+  if (!currentCardToken) { pollActive = false; return; }
+  if (document.visibilityState !== 'visible') {
+    // jangan poll saat tab hidden; tunggu event visibilitychange
+    return;
+  }
+  pollTimer = setTimeout(runPoll, pollDelay);
+}
+
+async function runPoll() {
+  pollTimer = null;
+  if (pollStopped) return;
+  if (!currentCardToken) { pollActive = false; return; }
+  if (document.visibilityState !== 'visible') {
+    scheduleNextPoll();
+    return;
+  }
+  try {
+    const data = await api('getCard', { token: currentCardToken, device_id: getDeviceId() });
+    if (data && data.ok) {
+      updateCardDisplay(data.data);
+      pollDelay = POLL_BASE; // reset delay after success
+    } else if (data && data.ok === false) {
+      const err = String(data.error || '').toLowerCase();
+      if (err.includes('token tidak ditemukan') || err.includes('token tidak valid') || err.includes('not found') || err.includes('tidak ditemukan')) {
+        // hentikan polling
+        stopCardPolling();
+        // hapus token & data kartu dari localStorage
+        try {
+          localStorage.removeItem('card_token');
+          localStorage.removeItem('card_data');
+        } catch (e) { /* ignore */ }
+        // tampilkan SATU pesan saja
+        showToast('Kartu tidak ditemukan, silakan daftar ulang', 'error');
+        showPage('page-input');
+        return;
+      }
+      // error lain: backoff
+      pollDelay = Math.min(pollDelay * 2, POLL_MAX);
     }
-  };
-  setInterval(poll, 5000);
+  } catch (e) {
+    // network / other error: backoff
+    pollDelay = Math.min(pollDelay * 2, POLL_MAX);
+    console.error('Card polling error:', e);
+  }
+  scheduleNextPoll();
+}
+
+function startCardPolling() {
+  if (pollActive) return;
+  pollActive = true;
+  pollStopped = false;
+  pollDelay = POLL_BASE;
+  // reset polling state
+  pollTimer = null;
+  // clear old token data if needed
+  try { localStorage.removeItem('card_token'); localStorage.removeItem('card_data'); } catch (e) {}
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  scheduleNextPoll();
 }
 
 async function handleFormSubmit(e) {
@@ -255,6 +339,14 @@ function showPage(pageId) {
 let kasirSesi = null;
 let kasirInfo = null;
 let currentCardToken = null;
+
+// Polling state
+let pollTimer = null;
+let pollDelay = 5000; // mulai 5s
+const POLL_BASE = 5000;
+const POLL_MAX = 60000;
+let pollActive = false;
+let pollStopped = false;
 let scanningInProgress = false;
 let lastToken = null;
 let lastRequestStart = 0;
