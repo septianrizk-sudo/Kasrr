@@ -247,8 +247,6 @@ function startCardPolling() {
   pollDelay = POLL_BASE;
   // reset polling state
   pollTimer = null;
-  // clear old token data if needed
-  try { localStorage.removeItem('card_token'); localStorage.removeItem('card_data'); } catch (e) {}
   document.addEventListener('visibilitychange', handleVisibilityChange);
   scheduleNextPoll();
 }
@@ -265,7 +263,7 @@ async function handleFormSubmit(e) {
   try {
     const deviceId = getDeviceId();
     const data = await api('registerCustomer', { no_wa: noWa, nama, device_id: deviceId });
-    if (data.ok) { updateCardDisplay(data.data); showPage('page-card'); }
+    if (data.ok) { updateCardDisplay(data.data); showPage('page-card'); startCardPolling(); }
     else { showToast(data.error || 'Gagal', 'error'); }
   } catch (err) {
     console.error('Terjadi kesalahan di aplikasi:', err);
